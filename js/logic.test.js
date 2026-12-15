@@ -1,0 +1,76 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ECON_DATA = require('./data.js');
+const EconLogic = require('./logic.js');
+
+test('toEmbedInfo converts Google Drive file view URLs to preview URLs', () => {
+  const res = EconLogic.toEmbedInfo('https://drive.google.com/file/d/1aDUOzrSusI1N6APDnpK3DVk-y4YvWbC-/view');
+  assert.equal(res.kind, 'pdf');
+  assert.equal(res.embedUrl, 'https://drive.google.com/file/d/1aDUOzrSusI1N6APDnpK3DVk-y4YvWbC-/preview');
+  assert.equal(res.externalUrl, 'https://drive.google.com/file/d/1aDUOzrSusI1N6APDnpK3DVk-y4YvWbC-/view');
+});
+
+test('toEmbedInfo converts Google Drive folder URLs and Google Form URLs', () => {
+  const folder = EconLogic.toEmbedInfo('https://drive.google.com/drive/folders/1Vdb6ORpDmH1e4iE5zAJMQTZNM8g0ctDq?usp=sharing');
+  assert.equal(folder.kind, 'folder');
+  assert.equal(folder.embedUrl, 'https://drive.google.com/embeddedfolderview?id=1Vdb6ORpDmH1e4iE5zAJMQTZNM8g0ctDq#list');
+
+  const form = EconLogic.toEmbedInfo('https://docs.google.com/forms/d/e/1FAIpQLSe8VEYlZEfWCEL5gecJZIc3uz3B-X4ohU4fFY7xLTWtoMfqLw/viewform');
+  assert.equal(form.kind, 'form');
+  assert.equal(form.embedUrl, 'https://docs.google.com/forms/d/e/1FAIpQLSe8VEYlZEfWCEL5gecJZIc3uz3B-X4ohU4fFY7xLTWtoMfqLw/viewform?embedded=true');
+});
+
+test('filterLessons matches Sinhala titles, English titles, and exam filters', () => {
+  assert.equal(ECON_DATA.lessons.length, 12);
+
+  const sinhalaMatches = EconLogic.filterLessons(ECON_DATA.lessons, 'ඉල්ලුම', 'all');
+  assert.equal(sinhalaMatches.length, 1);
+  assert.equal(sinhalaMatches[0].id, 2);
+
+  const englishMatches = EconLogic.filterLessons(ECON_DATA.lessons, 'International', 'all');
+  assert.equal(englishMatches.length, 2);
+
+  const examLessons = EconLogic.filterLessons(ECON_DATA.lessons, '', 'with-exams');
+  assert.deepEqual(examLessons.map((l) => l.id), [1, 2, 3]);
+});
+
+test('computeStats accurately counts lessons, available resources, and completion percent', () => {
+  const statsEmpty = EconLogic.computeStats(ECON_DATA.lessons, [], []);
+  assert.equal(statsEmpty.totalLessons, 12);
+  assert.equal(statsEmpty.availableForms, 7);
+  assert.equal(statsEmpty.progressPercent, 0);
+  assert.ok(statsEmpty.availableDocuments > 25);
+
+  const statsPartial = EconLogic.computeStats(ECON_DATA.lessons, [1, 2, 3], [{ lessonId: 1 }]);
+  assert.equal(statsPartial.completedCount, 3);
+  assert.equal(statsPartial.remainingCount, 9);
+  assert.equal(statsPartial.progressPercent, 25);
+  assert.equal(statsPartial.recentCount, 1);
+});
+
+test('toggleCompletedLesson and recordRecentActivity behave deterministically', () => {
+  let completed = EconLogic.toggleCompletedLesson([], 4);
+  completed = EconLogic.toggleCompletedLesson(completed, 1);
+  assert.deepEqual(completed, [1, 4]);
+  completed = EconLogic.toggleCompletedLesson(completed, 1);
+  assert.deepEqual(completed, [4]);
+
+  let recent = [];
+  recent = EconLogic.recordRecentActivity(recent, { lessonId: 1, resourceLabel: 'Reading Book' }, 6);
+  recent = EconLogic.recordRecentActivity(recent, { lessonId: 2, resourceLabel: 'Short Note' }, 6);
+  recent = EconLogic.recordRecentActivity(recent, { lessonId: 1, resourceLabel: 'Reading Book' }, 6);
+  assert.equal(recent.length, 2);
+  assert.equal(recent[0].lessonId, 1);
+});
+
+test('normalizeTheme and toggleTheme handle light and dark modes safely', () => {
+  assert.equal(EconLogic.normalizeTheme('dark'), 'dark');
+  assert.equal(EconLogic.normalizeTheme('light'), 'light');
+  assert.equal(EconLogic.normalizeTheme(null), 'light');
+  assert.equal(EconLogic.normalizeTheme('unknown'), 'light');
+
+  assert.equal(EconLogic.toggleTheme('light'), 'dark');
+  assert.equal(EconLogic.toggleTheme('dark'), 'light');
+  assert.equal(EconLogic.toggleTheme(undefined), 'dark');
+});
+

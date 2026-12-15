@@ -1,0 +1,1152 @@
+(function (root) {
+  'use strict';
+
+  var DATA = root.ECON_DATA;
+  var LOGIC = root.EconLogic;
+  var STORAGE = root.EconStorage;
+
+  var state = {
+    activeSection: 'dashboard',
+    searchQuery: '',
+    lessonFilter: 'all',
+    completedIds: [],
+    recent: [],
+    theme: 'light'
+  };
+
+  var SECTION_META = {
+    dashboard: {
+      title: 'Dashboard',
+      subtitle: 'ECON CAMPUS · G.C.E. Advanced Level Economics Portal'
+    },
+    lessons: {
+      title: 'All Lessons',
+      subtitle: 'Lessons 01 to 12 · Sinhala Medium Modules & Self Exams'
+    },
+    'reading-books': {
+      title: 'Reading Books',
+      subtitle: 'Core study textbooks across Lessons 01 to 12'
+    },
+    'lesson-papers': {
+      title: 'Lesson Papers',
+      subtitle: 'Structured & essay practice papers by lesson'
+    },
+    'short-notes': {
+      title: 'Short Notes',
+      subtitle: 'Concise revision summaries for fast exam prep'
+    },
+    'mcq-answers': {
+      title: 'MCQ & Answers',
+      subtitle: 'Past MCQ collections with answer keys up to 2025'
+    },
+    'memory-book': {
+      title: 'Memory Book',
+      subtitle: 'Shared Google Drive revision folder & concept summaries'
+    },
+    syllabus: {
+      title: 'Full Syllabus',
+      subtitle: 'Official G.C.E. A/L Economics Curriculum Guide PDF'
+    },
+    'self-exams': {
+      title: 'Self Exams',
+      subtitle: 'Interactive Google Forms quizzes for self-assessment'
+    },
+    'past-papers': {
+      title: 'Past Papers Section',
+      subtitle: 'G.C.E. A/L National Past Papers archive'
+    },
+    'marking-schemes': {
+      title: 'Marking Scheme Section',
+      subtitle: 'Official examination marking schemes archive'
+    },
+    'province-papers': {
+      title: 'Province Past Papers Section',
+      subtitle: 'Provincial term & pilot papers archive'
+    },
+    'class-details': {
+      title: 'Class Details',
+      subtitle: 'Timetables, batches, and enrollment information'
+    },
+    'teacher-details': {
+      title: 'Teacher Details',
+      subtitle: 'Lecturer profile and academic background'
+    },
+    'social-media': {
+      title: 'Social & Contact',
+      subtitle: 'Official student communication channels'
+    }
+  };
+
+  var UNIT_VISUALS = {
+    1: { tone: 'tone-indigo', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>' },
+    2: { tone: 'tone-blue', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>' },
+    3: { tone: 'tone-amber', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="3" x2="12" y2="21"></line><path d="M5 7h14"></path><path d="M3 13l2-6 2 6a2 2 0 0 1-4 0z"></path><path d="M17 13l2-6 2 6a2 2 0 0 1-4 0z"></path></svg>' },
+    4: { tone: 'tone-violet', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"></path><path d="M5 20V8l5 3V8l5 3V4h4v16"></path></svg>' },
+    5: { tone: 'tone-teal', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg>' },
+    6: { tone: 'tone-blue', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>' },
+    7: { tone: 'tone-emerald', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2"></circle><path d="M6 12h.01M18 12h.01"></path></svg>' },
+    8: { tone: 'tone-rose', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h18"></path><path d="M6 18v-7"></path><path d="M10 18v-7"></path><path d="M14 18v-7"></path><path d="M18 18v-7"></path><polygon points="12 2 20 7 4 7"></polygon></svg>' },
+    9: { tone: 'tone-teal', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>' },
+    10: { tone: 'tone-indigo', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>' },
+    11: { tone: 'tone-emerald', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>' },
+    12: { tone: 'tone-amber', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>' }
+  };
+
+  var RESOURCE_VISUALS = {
+    readingBook: { tone: 'tone-emerald', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>' },
+    lessonPaper: { tone: 'tone-violet', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>' },
+    memoryBook: { tone: 'tone-amber', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>' },
+    shortNote: { tone: 'tone-rose', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>' },
+    mcqAnswers: { tone: 'tone-teal', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>' }
+  };
+
+  function getUnitVisual(lessonId) {
+    return UNIT_VISUALS[lessonId] || UNIT_VISUALS[1];
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatExamMeta(lesson) {
+    var info = lesson.examInfo;
+    var parts = [
+      info.mcqs + ' MCQs',
+      info.essayCount + ' ' + info.essayType
+    ];
+    if (info.totalMarks) {
+      parts.push(info.totalMarks + ' Marks');
+    }
+    return parts.join(' · ');
+  }
+
+  function openResourcePreview(title, kicker, url, lessonId) {
+    var embedInfo = LOGIC.toEmbedInfo(url);
+    if (!embedInfo.embedUrl) {
+      return;
+    }
+
+    if (lessonId) {
+      var lesson = DATA.lessons.find(function (l) { return l.id === lessonId; });
+      if (lesson) {
+        state.recent = LOGIC.recordRecentActivity(state.recent, {
+          lessonId: lesson.id,
+          lessonCode: lesson.code,
+          titleSi: lesson.titleSi,
+          resourceLabel: kicker,
+          url: url
+        }, 6);
+        STORAGE.saveState({
+          completedIds: state.completedIds,
+          recent: state.recent,
+          theme: state.theme
+        });
+      }
+    }
+
+    var modal = document.getElementById('preview-modal');
+    var kickerEl = document.getElementById('preview-modal-kicker');
+    var titleEl = document.getElementById('preview-modal-title');
+    var iframeEl = document.getElementById('preview-iframe');
+    var extLinkEl = document.getElementById('preview-external-link');
+
+    kickerEl.textContent = kicker;
+    titleEl.textContent = title;
+    extLinkEl.href = embedInfo.externalUrl;
+    iframeEl.src = embedInfo.embedUrl;
+
+    if (typeof modal.showModal === 'function') {
+      modal.showModal();
+    } else {
+      modal.setAttribute('open', '');
+    }
+
+    if (state.activeSection === 'dashboard') {
+      render();
+    }
+  }
+
+  function closePreviewModal() {
+    var modal = document.getElementById('preview-modal');
+    var iframeEl = document.getElementById('preview-iframe');
+    iframeEl.src = 'about:blank';
+    if (typeof modal.close === 'function' && modal.open) {
+      modal.close();
+    } else {
+      modal.removeAttribute('open');
+    }
+  }
+
+  function openProgressModal() {
+    renderProgressChecklist();
+    var modal = document.getElementById('progress-modal');
+    if (typeof modal.showModal === 'function') {
+      modal.showModal();
+    } else {
+      modal.setAttribute('open', '');
+    }
+  }
+
+  function closeProgressModal() {
+    var modal = document.getElementById('progress-modal');
+    if (typeof modal.close === 'function' && modal.open) {
+      modal.close();
+    } else {
+      modal.removeAttribute('open');
+    }
+  }
+
+  function toggleLessonCompletion(lessonId) {
+    state.completedIds = LOGIC.toggleCompletedLesson(state.completedIds, lessonId);
+    STORAGE.saveState({
+      completedIds: state.completedIds,
+      recent: state.recent,
+      theme: state.theme
+    });
+    render();
+    if (document.getElementById('progress-modal').open) {
+      renderProgressChecklist();
+    }
+  }
+
+  function applyTheme(theme) {
+    var normalized = LOGIC.normalizeTheme(theme);
+    state.theme = normalized;
+    document.documentElement.setAttribute('data-theme', normalized);
+    document.documentElement.classList.toggle('dark', normalized === 'dark');
+
+    var themeButtons = document.querySelectorAll('#theme-switch [data-theme-choice]');
+    themeButtons.forEach(function (btn) {
+      var isSelected = btn.getAttribute('data-theme-choice') === normalized;
+      btn.classList.toggle('is-active', isSelected);
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+  }
+
+  function setTheme(theme) {
+    var normalized = LOGIC.normalizeTheme(theme);
+    applyTheme(normalized);
+    STORAGE.saveState({
+      completedIds: state.completedIds,
+      recent: state.recent,
+      theme: normalized
+    });
+  }
+
+  function navigateTo(section) {
+    if (!SECTION_META[section]) {
+      section = 'dashboard';
+    }
+    state.activeSection = section;
+    if (window.location.hash !== '#' + section) {
+      history.replaceState(null, '', '#' + section);
+    }
+    closeMobileDrawer();
+    render();
+    var mainEl = document.getElementById('main-content');
+    if (mainEl) {
+      mainEl.scrollTop = 0;
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function openMobileDrawer() {
+    var sidebar = document.getElementById('sidebar');
+    var backdrop = document.getElementById('mobile-backdrop');
+    var menuBtn = document.getElementById('mobile-menu-btn');
+    sidebar.classList.add('is-open');
+    backdrop.hidden = false;
+    menuBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeMobileDrawer() {
+    var sidebar = document.getElementById('sidebar');
+    var backdrop = document.getElementById('mobile-backdrop');
+    var menuBtn = document.getElementById('mobile-menu-btn');
+    sidebar.classList.remove('is-open');
+    backdrop.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderProgressChecklist() {
+    var body = document.getElementById('progress-checklist-body');
+    if (!body) return;
+
+    body.innerHTML = DATA.lessons.map(function (lesson) {
+      var checked = state.completedIds.indexOf(lesson.id) !== -1;
+      return (
+        '<label class="checklist-item">' +
+          '<span class="checklist-left">' +
+            '<input type="checkbox" class="checklist-checkbox" data-toggle-lesson="' + lesson.id + '"' + (checked ? ' checked' : '') + ' />' +
+            '<span>' +
+              '<span class="checklist-title">' + escapeHtml(lesson.code + ' · ' + lesson.titleSi) + '</span><br/>' +
+              '<span class="checklist-sub">' + escapeHtml(lesson.titleEn + ' · ' + formatExamMeta(lesson)) + '</span>' +
+            '</span>' +
+          '</span>' +
+          '<span class="status-text ' + (checked ? 'is-emerald' : '') + '">' + (checked ? 'Completed' : 'Pending') + '</span>' +
+        '</label>'
+      );
+    }).join('');
+  }
+
+  function renderDashboard() {
+    var stats = LOGIC.computeStats(DATA.lessons, state.completedIds, state.recent);
+
+    var unitTilesHtml = DATA.lessons.map(function (lesson) {
+      var isDone = state.completedIds.indexOf(lesson.id) !== -1;
+      var visual = getUnitVisual(lesson.id);
+      var availableResCount = Object.keys(lesson.resources).filter(function (k) {
+        return lesson.resources[k] && lesson.resources[k].status === 'available';
+      }).length;
+      var examCount = lesson.selfExams ? lesson.selfExams.length : 0;
+      var summaryParts = [availableResCount + (availableResCount === 1 ? ' Study File' : ' Study Files')];
+      if (examCount > 0) {
+        summaryParts.push(examCount + (examCount === 1 ? ' Self Exam' : ' Self Exams'));
+      }
+      var rightMeta = lesson.examInfo.totalMarks
+        ? lesson.examInfo.totalMarks + ' Marks'
+        : lesson.examInfo.mcqs + ' MCQs · 1 ' + lesson.examInfo.essayType;
+
+      return (
+        '<button type="button" class="unit-tile ' + (isDone ? 'is-completed' : '') + '" data-jump-lesson="' + lesson.id + '">' +
+          '<div>' +
+            '<div class="unit-tile-top">' +
+              '<span class="unit-tile-id">' +
+                '<span class="unit-tile-badge ' + visual.tone + '" aria-hidden="true">' + visual.svg + '</span>' +
+                '<span class="unit-tile-code">' + escapeHtml(lesson.code) + '</span>' +
+              '</span>' +
+              '<span class="unit-tile-marks">' + escapeHtml(rightMeta) + '</span>' +
+            '</div>' +
+            '<h3 class="unit-tile-title">' + escapeHtml(lesson.titleSi) + '</h3>' +
+            '<p class="unit-tile-en">' + escapeHtml(lesson.titleEn) + '</p>' +
+          '</div>' +
+          '<div class="unit-tile-foot">' +
+            '<span>' + escapeHtml(summaryParts.join(' · ')) + (isDone ? ' · ✓ Completed' : '') + '</span>' +
+            '<span class="unit-tile-arrow">Open →</span>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join('');
+
+    var highWeightLessons = DATA.lessons.filter(function (l) { return l.examInfo.totalMarks; });
+    var maxMarks = 34;
+    var marksBarsHtml = highWeightLessons.map(function (l) {
+      var widthPct = Math.round((l.examInfo.totalMarks / maxMarks) * 100);
+      return (
+        '<div class="marks-row">' +
+          '<div class="marks-row-head">' +
+            '<span class="marks-row-title">' + escapeHtml(l.code + ' · ' + l.titleSi) + '</span>' +
+            '<span class="marks-row-val">' + l.examInfo.totalMarks + ' Marks</span>' +
+          '</div>' +
+          '<div class="marks-bar-track" aria-hidden="true">' +
+            '<div class="marks-bar-fill" style="width: ' + widthPct + '%"></div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var directoryItems = [
+      {
+        title: 'Full Syllabus PDF',
+        sub: 'Official G.C.E. A/L Economics Curriculum',
+        meta: 'PDF',
+        action: 'preview-syllabus',
+        tone: 'tone-blue',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>'
+      },
+      {
+        title: 'Self-Exam Google Forms',
+        sub: 'Interactive Online Quizzes (Lessons 01–03)',
+        meta: '7 Active',
+        section: 'self-exams',
+        tone: 'tone-amber',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
+      },
+      {
+        title: 'Past Papers Section',
+        sub: 'National A/L Past Papers Archive',
+        meta: 'Archive',
+        section: 'past-papers',
+        tone: 'tone-indigo',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>'
+      },
+      {
+        title: 'Marking Scheme Section',
+        sub: 'Official Department Marking Guides',
+        meta: 'Archive',
+        section: 'marking-schemes',
+        tone: 'tone-emerald',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>'
+      },
+      {
+        title: 'Province Past Papers',
+        sub: 'Provincial Term & Pilot Papers',
+        meta: 'Archive',
+        section: 'province-papers',
+        tone: 'tone-violet',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>'
+      },
+      {
+        title: 'Class & Teacher Details',
+        sub: 'Schedule, Lecturer Profile & Social Channels',
+        meta: 'Info',
+        section: 'class-details',
+        tone: 'tone-rose',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
+      }
+    ];
+
+    var directoryRowsHtml = '<div class="row-list">' + directoryItems.map(function (item) {
+      var btnAttr = item.action === 'preview-syllabus'
+        ? 'data-preview-syllabus="1"'
+        : 'data-nav-section="' + item.section + '"';
+      return (
+        '<div class="list-row">' +
+          '<div class="list-row-left">' +
+            '<div class="list-icon ' + item.tone + '" aria-hidden="true">' +
+              item.svg +
+            '</div>' +
+            '<div>' +
+              '<div class="list-row-title">' + escapeHtml(item.title) + '</div>' +
+              '<div class="list-row-meta">' + escapeHtml(item.sub) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<span class="meta-tag">' + escapeHtml(item.meta) + '</span>' +
+            '<button type="button" class="btn btn-secondary btn-sm" ' + btnAttr + '>Open</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('') + '</div>';
+
+    return (
+      '<div class="overview-band">' +
+        '<section class="hero-banner">' +
+          '<div class="hero-copy">' +
+            '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
+            '<h2 class="hero-title">Welcome to ECON CAMPUS</h2>' +
+            '<p class="hero-desc">Your structured A/L Economics hub across Lessons 01 to 12 with Reading Books, Lesson Papers, Short Notes, MCQ Answer Guides, Self-Exam Forms, and the Full Syllabus.</p>' +
+          '</div>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
+            '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="kpi-grid" aria-label="Curriculum Overview">' +
+          '<div class="kpi-card">' +
+            '<div>' +
+              '<div class="kpi-label">Curriculum Units</div>' +
+              '<div class="kpi-value" data-testid="kpi-total-lessons">' + stats.totalLessons + '</div>' +
+              '<div class="kpi-meta">Lesson 01 – Lesson 12</div>' +
+            '</div>' +
+            '<div class="kpi-icon-box tone-indigo" aria-hidden="true">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div>' +
+              '<div class="kpi-label">Study Documents</div>' +
+              '<div class="kpi-value" data-testid="kpi-resources">' + (stats.availableDocuments + 1) + '</div>' +
+              '<div class="kpi-meta">Books, Papers &amp; Notes</div>' +
+            '</div>' +
+            '<div class="kpi-icon-box tone-blue" aria-hidden="true">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div>' +
+              '<div class="kpi-label">Self Exams</div>' +
+              '<div class="kpi-value">' + stats.availableForms + '</div>' +
+              '<div class="kpi-meta">Google Forms · Units 1–3</div>' +
+            '</div>' +
+            '<div class="kpi-icon-box tone-amber" aria-hidden="true">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div>' +
+              '<div class="kpi-label">Completed Units</div>' +
+              '<div class="kpi-value" data-testid="kpi-progress-pct">' + stats.progressPercent + '%</div>' +
+              '<div class="kpi-meta">' + stats.completedCount + ' of ' + stats.totalLessons + ' completed</div>' +
+            '</div>' +
+            '<div class="kpi-icon-box tone-emerald" aria-hidden="true">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>' +
+            '</div>' +
+          '</div>' +
+        '</section>' +
+      '</div>' +
+
+      '<section class="curriculum-section" aria-label="All 12 Economics Lessons">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Curriculum Units (Lessons 01 – 12)</h2>' +
+            '<p class="section-subheading">Select any unit to open its Reading Book, Lesson Paper, Short Note, MCQ Guide, and Self Exams.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Detailed View</button>' +
+        '</div>' +
+        '<div class="unit-grid">' + unitTilesHtml + '</div>' +
+      '</section>' +
+
+      '<section class="dashboard-grid">' +
+        '<div class="card">' +
+          '<div class="card-header">' +
+            '<div>' +
+              '<h2 class="card-title">Exam Marks Allocation</h2>' +
+              '<p class="card-subtitle">Reported G.C.E. A/L mark weight across key units.</p>' +
+            '</div>' +
+          '</div>' +
+          '<div class="marks-list">' + marksBarsHtml + '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="card-header">' +
+            '<div>' +
+              '<h2 class="card-title">Sections &amp; Archives</h2>' +
+              '<p class="card-subtitle">Jump directly to syllabus, past papers, exams, and campus info.</p>' +
+            '</div>' +
+          '</div>' +
+          directoryRowsHtml +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderLessonsSection() {
+    var filtered = LOGIC.filterLessons(DATA.lessons, state.searchQuery, state.lessonFilter);
+
+    var filterTabs = [
+      { id: 'all', label: 'All Lessons (12)' },
+      { id: 'with-exams', label: 'With Self Exams (3)' },
+      { id: 'full-materials', label: 'Complete Materials (5)' },
+      { id: 'coming-soon', label: 'Upcoming Updates' }
+    ];
+
+    var tabsHtml = '<div class="filter-tabs" role="tablist" aria-label="Filter lessons">' + filterTabs.map(function (tab) {
+      var active = state.lessonFilter === tab.id;
+      return (
+        '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-lesson-filter="' + tab.id + '">' +
+          escapeHtml(tab.label) +
+        '</button>'
+      );
+    }).join('') + '</div>';
+
+    var cardsHtml = '';
+    if (filtered.length === 0) {
+      cardsHtml = (
+        '<div class="card">' +
+          '<div class="empty-state">' +
+            '<h3 class="empty-state-title">No matching lessons found</h3>' +
+            '<p class="empty-state-copy">Try clearing your search query or switching back to All Lessons.</p>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="clear-lesson-filters-btn">Show All 12 Lessons</button>' +
+          '</div>' +
+        '</div>'
+      );
+    } else {
+      cardsHtml = '<div class="lessons-stack">' + filtered.map(function (lesson) {
+        var isDone = state.completedIds.indexOf(lesson.id) !== -1;
+        var visual = getUnitVisual(lesson.id);
+        var resKeys = ['readingBook', 'lessonPaper', 'memoryBook', 'shortNote', 'mcqAnswers'];
+
+        var resourcesHtml = resKeys.map(function (key) {
+          var item = lesson.resources[key];
+          if (!item) return '';
+          var resVisual = RESOURCE_VISUALS[key] || RESOURCE_VISUALS.readingBook;
+          var displayLabel = key === 'mcqAnswers' ? 'MCQ & Answers' : item.label;
+          if (item.status === 'available' && item.url) {
+            return (
+              '<button type="button" class="resource-action" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + item.label) + '" data-preview-kicker="' + escapeHtml(item.label) + '" data-lesson-id="' + lesson.id + '">' +
+                '<span class="res-action-left">' +
+                  '<span class="res-icon-badge ' + resVisual.tone + '" aria-hidden="true">' + resVisual.svg + '</span>' +
+                  '<span>' + escapeHtml(displayLabel) + '</span>' +
+                '</span>' +
+                '<span class="resource-action-meta">' + escapeHtml(item.note || 'Open PDF') + '</span>' +
+              '</button>'
+            );
+          }
+          return (
+            '<button type="button" class="resource-action" disabled>' +
+              '<span class="res-action-left">' +
+                '<span class="res-icon-badge" aria-hidden="true">' + resVisual.svg + '</span>' +
+                '<span>' + escapeHtml(displayLabel) + '</span>' +
+              '</span>' +
+              '<span class="resource-action-meta">Coming Soon</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        var examsHtml = '';
+        if (lesson.selfExams && lesson.selfExams.length > 0) {
+          examsHtml = '<div class="lesson-exams-list">' + lesson.selfExams.map(function (ex) {
+            return (
+              '<button type="button" class="exam-btn" data-preview-url="' + escapeHtml(ex.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + ex.title) + '" data-preview-kicker="Self Exam Google Form" data-lesson-id="' + lesson.id + '">' +
+                escapeHtml(ex.title) + ' ↗' +
+              '</button>'
+            );
+          }).join('') + '</div>';
+        } else {
+          examsHtml = '<span class="status-text is-amber">Self Exams Coming Soon</span>';
+        }
+
+        return (
+          '<article class="lesson-card ' + (isDone ? 'is-completed' : '') + '" data-lesson-card="' + lesson.id + '">' +
+            '<div class="lesson-top">' +
+              '<div class="lesson-head-row">' +
+                '<span class="lesson-head-badge ' + visual.tone + '" aria-hidden="true">' + visual.svg + '</span>' +
+                '<div>' +
+                  '<div class="lesson-kicker">' +
+                    '<span>' + escapeHtml(lesson.code) + '</span>' +
+                    '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+                    '<span class="lesson-kicker-muted">' + escapeHtml(formatExamMeta(lesson)) + '</span>' +
+                  '</div>' +
+                  '<h3 class="lesson-title-si">' + escapeHtml(lesson.titleSi) + '</h3>' +
+                  '<p class="lesson-title-en">' + escapeHtml(lesson.titleEn) + '</p>' +
+                '</div>' +
+              '</div>' +
+              '<button type="button" class="btn btn-sm ' + (isDone ? 'btn-success-subtle' : 'btn-secondary') + '" data-toggle-lesson="' + lesson.id + '">' +
+                (isDone ? '✓ Completed' : 'Mark Completed') +
+              '</button>' +
+            '</div>' +
+            '<p class="lesson-desc-si">' + escapeHtml(lesson.descriptionSi) + '</p>' +
+            '<div class="lesson-resources-grid">' + resourcesHtml + '</div>' +
+            '<div class="lesson-divider"></div>' +
+            '<div class="lesson-exams-bar">' +
+              '<span class="lesson-exams-label">Self Exam Google Forms</span>' +
+              examsHtml +
+            '</div>' +
+          '</article>'
+        );
+      }).join('') + '</div>';
+    }
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">Lesson Section (Lessons 01 – 12)</h2>' +
+          '<p class="section-subheading">Select any Reading Book, Lesson Paper, Short Note, Memory Book, MCQ Guide, or Self Exam.</p>' +
+        '</div>' +
+        tabsHtml +
+      '</div>' +
+      cardsHtml
+    );
+  }
+
+  function renderMaterialCollection(resourceKey, heading, description) {
+    var rows = LOGIC.collectResourcesByType(DATA.lessons, resourceKey);
+    if (resourceKey === 'memoryBook') {
+      rows = rows.filter(function (r) { return r.resource !== null; });
+    }
+
+    var tableRows = rows.map(function (row) {
+      var res = row.resource;
+      var statusCell = '';
+      var actionCell = '';
+
+      if (res && res.status === 'available' && res.url) {
+        statusCell = '<span class="status-text is-emerald">Available</span>';
+        actionCell = (
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-preview-url="' + escapeHtml(res.url) + '" data-preview-title="' + escapeHtml(row.lessonCode + ' — ' + res.label) + '" data-preview-kicker="' + escapeHtml(res.label) + '" data-lesson-id="' + row.lessonId + '">Preview</button>' +
+            '<a href="' + escapeHtml(res.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Drive ↗</a>' +
+          '</div>'
+        );
+      } else {
+        statusCell = '<span class="status-text is-amber">Coming Soon</span>';
+        actionCell = '<span class="meta-tag">Pending Upload</span>';
+      }
+
+      return (
+        '<tr>' +
+          '<td class="num-cell"><strong>' + escapeHtml(row.lessonCode) + '</strong></td>' +
+          '<td>' +
+            '<div><strong>' + escapeHtml(row.titleSi) + '</strong></div>' +
+            '<div class="list-row-meta">' + escapeHtml(row.titleEn) + '</div>' +
+          '</td>' +
+          '<td>' + escapeHtml(res ? res.label : '—') + '</td>' +
+          '<td>' + statusCell + '</td>' +
+          '<td>' + actionCell + '</td>' +
+        '</tr>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(heading) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(description) + '</p>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">View By Lesson</button>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="material-table-wrap">' +
+          '<table class="data-table">' +
+            '<thead>' +
+              '<tr>' +
+                '<th>Unit</th>' +
+                '<th>Lesson Topic</th>' +
+                '<th>Resource</th>' +
+                '<th>Status</th>' +
+                '<th>Action</th>' +
+              '</tr>' +
+            '</thead>' +
+            '<tbody>' + tableRows + '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSyllabusSection() {
+    var syllabus = DATA.fullSyllabus;
+    var embedInfo = LOGIC.toEmbedInfo(syllabus.url);
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(syllabus.title) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(syllabus.titleSi + ' · ' + syllabus.description) + '</p>' +
+        '</div>' +
+        '<a href="' + escapeHtml(syllabus.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open in Google Drive ↗</a>' +
+      '</div>' +
+      '<div class="card syllabus-embed-card">' +
+        '<div class="syllabus-embed-head">' +
+          '<div>' +
+            '<div class="card-title">Built-In Syllabus PDF Reader</div>' +
+            '<div class="card-subtitle">Preview the full G.C.E. A/L Economics Syllabus directly inside ECON CAMPUS.</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-preview-syllabus="1">Expand Fullscreen</button>' +
+        '</div>' +
+        '<iframe class="syllabus-iframe" src="' + escapeHtml(embedInfo.embedUrl) + '" title="G.C.E. A/L Economics Full Syllabus PDF" loading="lazy"></iframe>' +
+      '</div>'
+    );
+  }
+
+  function renderSelfExamsSection() {
+    var activeLessons = DATA.lessons.filter(function (l) { return l.selfExams.length > 0; });
+    var upcomingLessons = DATA.lessons.filter(function (l) { return l.selfExams.length === 0; });
+
+    var activeCards = activeLessons.map(function (lesson) {
+      var visual = getUnitVisual(lesson.id);
+      var listItems = lesson.selfExams.map(function (ex) {
+        return (
+          '<div class="list-row">' +
+            '<div class="list-row-left">' +
+              '<div class="list-icon ' + visual.tone + '" aria-hidden="true">' +
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>' +
+              '</div>' +
+              '<div>' +
+                '<div class="list-row-title">' + escapeHtml(ex.title) + '</div>' +
+                '<div class="list-row-meta">Interactive Google Form · Instant Self Evaluation</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="list-row-actions">' +
+              '<button type="button" class="btn btn-primary btn-sm" data-preview-url="' + escapeHtml(ex.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + ex.title) + '" data-preview-kicker="Self Exam Google Form" data-lesson-id="' + lesson.id + '">Start Exam</button>' +
+              '<a href="' + escapeHtml(ex.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Form ↗</a>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      return (
+        '<div class="card">' +
+          '<div class="card-header">' +
+            '<div>' +
+              '<div class="lesson-kicker">' + escapeHtml(lesson.code + ' · ' + formatExamMeta(lesson)) + '</div>' +
+              '<h3 class="card-title">' + escapeHtml(lesson.titleSi) + '</h3>' +
+              '<p class="card-subtitle">' + escapeHtml(lesson.titleEn) + '</p>' +
+            '</div>' +
+            '<span class="status-text is-emerald">' + lesson.selfExams.length + (lesson.selfExams.length === 1 ? ' Form Active' : ' Forms Active') + '</span>' +
+          '</div>' +
+          '<div class="row-list">' + listItems + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var upcomingRows = upcomingLessons.map(function (lesson) {
+      return (
+        '<div class="list-row">' +
+          '<div class="list-row-left">' +
+            '<div>' +
+              '<div class="list-row-title">' + escapeHtml(lesson.code + ' · ' + lesson.titleSi) + '</div>' +
+              '<div class="list-row-meta">' + escapeHtml(lesson.titleEn) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<span class="status-text is-amber">Exams Coming Soon</span>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">Self Exam Google Forms</h2>' +
+          '<p class="section-subheading">Practice online topic quizzes for Lessons 01, 02, and 03. Additional unit exams are coming soon.</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="lessons-stack">' + activeCards + '</div>' +
+      '<div class="card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Upcoming Self-Exam Schedule</h3>' +
+            '<p class="card-subtitle">Google Form links for Lessons 04 to 12 will be activated here soon.</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row-list">' + upcomingRows + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderArchiveSection(archiveKey) {
+    var archive = DATA.paperArchives[archiveKey];
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(archive.title) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(archive.subtitle) + '</p>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="mcq-answers">View Lesson MCQ Guides</button>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="empty-state">' +
+          '<div class="empty-state-icon" aria-hidden="true">' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>' +
+          '</div>' +
+          '<h3 class="empty-state-title">' + escapeHtml(archive.title) + ' — Links Coming Soon</h3>' +
+          '<p class="empty-state-copy">' + escapeHtml(archive.description) + '</p>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-nav-section="lessons">Browse Lesson Papers Instead</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderClassDetailsSection() {
+    var details = DATA.campusDetails.classDetails;
+    var slotTones = ['tone-teal', 'tone-indigo', 'tone-amber'];
+    var slotIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
+    var tilesHtml = details.slots.map(function (slot, idx) {
+      var tone = slotTones[idx % slotTones.length];
+      return (
+        '<div class="info-tile">' +
+          '<div class="info-tile-head">' +
+            '<span class="info-tile-badge ' + tone + '" aria-hidden="true">' + slotIcon + '</span>' +
+            '<div class="info-tile-label">' + escapeHtml(slot.label) + '</div>' +
+          '</div>' +
+          '<div class="info-tile-value">' + escapeHtml(slot.value) + '</div>' +
+          '<p class="info-tile-note">Ready to update once class timetable is provided.</p>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(details.title) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(details.description) + '</p>' +
+        '</div>' +
+        '<span class="status-text is-amber">Details To Be Added</span>' +
+      '</div>' +
+      '<div class="info-grid">' + tilesHtml + '</div>'
+    );
+  }
+
+  function renderTeacherDetailsSection() {
+    var teacher = DATA.campusDetails.teacherDetails;
+    var listItems = teacher.highlights.map(function (item) {
+      return (
+        '<div class="list-row">' +
+          '<div class="list-row-left">' +
+            '<div class="list-icon tone-indigo" aria-hidden="true">' +
+              '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>' +
+            '</div>' +
+            '<div class="list-row-title">' + escapeHtml(item) + '</div>' +
+          '</div>' +
+          '<span class="meta-tag">Pending</span>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(teacher.title) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(teacher.role) + '</p>' +
+        '</div>' +
+        '<span class="status-text is-amber">Profile Details Coming Soon</span>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">' + escapeHtml(teacher.name) + '</h3>' +
+            '<p class="card-subtitle">' + escapeHtml(teacher.description) + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row-list">' + listItems + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSocialMediaSection() {
+    var social = DATA.campusDetails.socialMedia;
+    var socialTones = ['tone-rose', 'tone-blue', 'tone-emerald'];
+    var socialIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+    var cardsHtml = social.channels.map(function (ch, idx) {
+      var tone = socialTones[idx % socialTones.length];
+      return (
+        '<div class="info-tile">' +
+          '<div class="info-tile-head">' +
+            '<span class="info-tile-badge ' + tone + '" aria-hidden="true">' + socialIcon + '</span>' +
+            '<div class="info-tile-label">' + escapeHtml(ch.platform) + '</div>' +
+          '</div>' +
+          '<div class="info-tile-value">' + escapeHtml(ch.handle) + '</div>' +
+          '<p class="info-tile-note">Official link will be connected once provided.</p>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">' + escapeHtml(social.title) + '</h2>' +
+          '<p class="section-subheading">' + escapeHtml(social.description) + '</p>' +
+        '</div>' +
+        '<span class="status-text is-amber">Links Coming Soon</span>' +
+      '</div>' +
+      '<div class="info-grid">' + cardsHtml + '</div>'
+    );
+  }
+
+  function render() {
+    var meta = SECTION_META[state.activeSection] || SECTION_META.dashboard;
+    document.getElementById('topbar-title').textContent = meta.title;
+    document.getElementById('topbar-subtitle').textContent = meta.subtitle;
+
+    // Update active sidebar link
+    var navButtons = document.querySelectorAll('.nav-item[data-section]');
+    navButtons.forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-section') === state.activeSection);
+    });
+
+    var mainEl = document.getElementById('main-content');
+    switch (state.activeSection) {
+      case 'dashboard':
+        mainEl.innerHTML = renderDashboard();
+        break;
+      case 'lessons':
+        mainEl.innerHTML = renderLessonsSection();
+        break;
+      case 'reading-books':
+        mainEl.innerHTML = renderMaterialCollection('readingBook', 'Reading Books (Lessons 01 – 12)', 'Core Sinhala-medium G.C.E. A/L Economics reading textbooks.');
+        break;
+      case 'lesson-papers':
+        mainEl.innerHTML = renderMaterialCollection('lessonPaper', 'Lesson Papers (Lessons 01 – 12)', 'Unit practice question papers organized by lesson.');
+        break;
+      case 'short-notes':
+        mainEl.innerHTML = renderMaterialCollection('shortNote', 'Short Notes (Lessons 01 – 12)', 'Condensed revision notes for quick theory review.');
+        break;
+      case 'mcq-answers':
+        mainEl.innerHTML = renderMaterialCollection('mcqAnswers', 'MCQ With Answers (Lessons 01 – 12)', 'Topic-wise past paper MCQ sets with answer keys up to 2024/2025.');
+        break;
+      case 'memory-book':
+        mainEl.innerHTML = renderMaterialCollection('memoryBook', 'Memory Book Folder', 'Shared Google Drive Memory Book repository for Lessons 01 and 02.');
+        break;
+      case 'syllabus':
+        mainEl.innerHTML = renderSyllabusSection();
+        break;
+      case 'self-exams':
+        mainEl.innerHTML = renderSelfExamsSection();
+        break;
+      case 'past-papers':
+        mainEl.innerHTML = renderArchiveSection('pastPapers');
+        break;
+      case 'marking-schemes':
+        mainEl.innerHTML = renderArchiveSection('markingSchemes');
+        break;
+      case 'province-papers':
+        mainEl.innerHTML = renderArchiveSection('provincePapers');
+        break;
+      case 'class-details':
+        mainEl.innerHTML = renderClassDetailsSection();
+        break;
+      case 'teacher-details':
+        mainEl.innerHTML = renderTeacherDetailsSection();
+        break;
+      case 'social-media':
+        mainEl.innerHTML = renderSocialMediaSection();
+        break;
+      default:
+        mainEl.innerHTML = renderDashboard();
+        break;
+    }
+  }
+
+  function init() {
+    var saved = STORAGE.loadState();
+    state.completedIds = saved.completedIds;
+    state.recent = saved.recent;
+
+    var initialTheme = saved.theme
+      ? saved.theme
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    applyTheme(initialTheme);
+
+    var initialHash = (window.location.hash || '').replace(/^#/, '');
+    if (initialHash && SECTION_META[initialHash]) {
+      state.activeSection = initialHash;
+    }
+
+    // Sidebar navigation
+    document.getElementById('sidebar').addEventListener('click', function (event) {
+      var navBtn = event.target.closest('[data-section]');
+      if (navBtn) {
+        navigateTo(navBtn.getAttribute('data-section'));
+        return;
+      }
+      var brandLink = event.target.closest('[data-nav]');
+      if (brandLink) {
+        event.preventDefault();
+        navigateTo(brandLink.getAttribute('data-nav'));
+      }
+    });
+
+    // Topbar buttons, theme switcher & search
+    var themeSwitchEl = document.getElementById('theme-switch');
+    if (themeSwitchEl) {
+      themeSwitchEl.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-theme-choice]');
+        if (btn) {
+          setTheme(btn.getAttribute('data-theme-choice'));
+        }
+      });
+    }
+
+    document.getElementById('topbar-primary-btn').addEventListener('click', function () {
+      navigateTo('lessons');
+    });
+
+    document.getElementById('global-search').addEventListener('input', function (event) {
+      state.searchQuery = event.target.value;
+      if (state.activeSection !== 'lessons') {
+        state.activeSection = 'lessons';
+      }
+      render();
+    });
+
+    // Mobile drawer controls
+    document.getElementById('mobile-menu-btn').addEventListener('click', openMobileDrawer);
+    document.getElementById('sidebar-close-btn').addEventListener('click', closeMobileDrawer);
+    document.getElementById('mobile-backdrop').addEventListener('click', closeMobileDrawer);
+
+    // Main content event delegation
+    document.getElementById('main-content').addEventListener('click', function (event) {
+      var jumpLesson = event.target.closest('[data-jump-lesson]');
+      if (jumpLesson) {
+        var targetId = jumpLesson.getAttribute('data-jump-lesson');
+        state.lessonFilter = 'all';
+        state.searchQuery = '';
+        document.getElementById('global-search').value = '';
+        navigateTo('lessons');
+        requestAnimationFrame(function () {
+          var card = document.querySelector('[data-lesson-card="' + targetId + '"]');
+          if (card) {
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+        return;
+      }
+
+      var navTarget = event.target.closest('[data-nav-section]');
+      if (navTarget) {
+        navigateTo(navTarget.getAttribute('data-nav-section'));
+        return;
+      }
+
+      var syllabusBtn = event.target.closest('[data-preview-syllabus]');
+      if (syllabusBtn) {
+        openResourcePreview(DATA.fullSyllabus.title, 'Official Syllabus PDF', DATA.fullSyllabus.url, null);
+        return;
+      }
+
+      var previewBtn = event.target.closest('[data-preview-url]');
+      if (previewBtn) {
+        var url = previewBtn.getAttribute('data-preview-url');
+        var title = previewBtn.getAttribute('data-preview-title');
+        var kicker = previewBtn.getAttribute('data-preview-kicker');
+        var lessonIdAttr = previewBtn.getAttribute('data-lesson-id');
+        var lessonId = lessonIdAttr ? Number(lessonIdAttr) : null;
+        openResourcePreview(title, kicker, url, lessonId);
+        return;
+      }
+
+      var filterBtn = event.target.closest('[data-lesson-filter]');
+      if (filterBtn) {
+        state.lessonFilter = filterBtn.getAttribute('data-lesson-filter');
+        render();
+        return;
+      }
+
+      var toggleBtn = event.target.closest('button[data-toggle-lesson]');
+      if (toggleBtn) {
+        toggleLessonCompletion(Number(toggleBtn.getAttribute('data-toggle-lesson')));
+        return;
+      }
+
+      if (event.target.closest('#open-progress-modal-btn')) {
+        openProgressModal();
+        return;
+      }
+
+      if (event.target.closest('#clear-lesson-filters-btn')) {
+        state.searchQuery = '';
+        state.lessonFilter = 'all';
+        document.getElementById('global-search').value = '';
+        render();
+      }
+    });
+
+    // Preview modal controls
+    document.getElementById('preview-close-btn').addEventListener('click', closePreviewModal);
+    document.getElementById('preview-modal').addEventListener('click', function (event) {
+      if (event.target === event.currentTarget) {
+        closePreviewModal();
+      }
+    });
+
+    // Progress modal controls
+    document.getElementById('progress-close-btn').addEventListener('click', closeProgressModal);
+    document.getElementById('progress-done-btn').addEventListener('click', closeProgressModal);
+    document.getElementById('progress-reset-btn').addEventListener('click', function () {
+      state.completedIds = [];
+      STORAGE.saveState({ completedIds: [], recent: state.recent, theme: state.theme });
+      renderProgressChecklist();
+      render();
+    });
+    document.getElementById('progress-checklist-body').addEventListener('change', function (event) {
+      var cb = event.target.closest('input[data-toggle-lesson]');
+      if (cb) {
+        toggleLessonCompletion(Number(cb.getAttribute('data-toggle-lesson')));
+      }
+    });
+    document.getElementById('progress-modal').addEventListener('click', function (event) {
+      if (event.target === event.currentTarget) {
+        closeProgressModal();
+      }
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        closePreviewModal();
+        closeProgressModal();
+        closeMobileDrawer();
+      }
+    });
+
+    render();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})(typeof window !== 'undefined' ? window : globalThis);
