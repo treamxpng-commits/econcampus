@@ -9,5 +9,8 @@
     "preview": "node server.mjs",
     "clean": "rm -rf dist",
     "lint": "node --check server.mjs js/data.js js/logic.js js/storage.js js/app.js && node --test js/logic.test.js"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^2.0.1"
   }
 }
