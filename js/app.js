@@ -1068,16 +1068,25 @@
 
   function renderTeacherDetailsSection() {
     var teacher = DATA.campusDetails.teacherDetails;
+    var icons = {
+      degree: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>',
+      experience: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
+      results: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>'
+    };
+
     var listItems = teacher.highlights.map(function (item) {
+      var iconSvg = icons[item.icon] || icons.degree;
       return (
         '<div class="list-row">' +
           '<div class="list-row-left">' +
-            '<div class="list-icon tone-indigo" aria-hidden="true">' +
-              '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>' +
+            '<div class="list-icon ' + escapeHtml(item.tone || 'tone-indigo') + '" aria-hidden="true">' +
+              iconSvg +
             '</div>' +
-            '<div class="list-row-title">' + escapeHtml(item) + '</div>' +
+            '<div>' +
+              '<div class="list-row-meta">' + escapeHtml(item.label) + '</div>' +
+              '<div class="list-row-title">' + escapeHtml(item.value) + '</div>' +
+            '</div>' +
           '</div>' +
-          '<span class="meta-tag">Pending</span>' +
         '</div>'
       );
     }).join('');
@@ -1088,21 +1097,26 @@
           '<h2 class="section-heading">' + escapeHtml(teacher.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(teacher.role) + '</p>' +
         '</div>' +
-        '<span class="status-text is-amber">Profile Details Coming Soon</span>' +
+        '<span class="status-text is-emerald">Active Lecturer Profile</span>' +
       '</div>' +
-      '<div class="card">' +
-        '<div class="card-header">' +
-          '<div class="teacher-card-head">' +
-            '<div class="teacher-logo-box">' +
-              '<img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="teacher-logo-img" />' +
+      '<div class="card teacher-profile-card">' +
+        '<div class="teacher-profile-grid">' +
+          '<div class="teacher-photo-frame">' +
+            '<img src="' + escapeHtml(teacher.photo) + '" alt="' + escapeHtml(teacher.name + ' — ' + teacher.role) + '" class="teacher-profile-photo" />' +
+          '</div>' +
+          '<div class="teacher-profile-body">' +
+            '<div class="teacher-profile-head">' +
+              '<div class="teacher-kicker">ECON CAMPUS · Lead Lecturer</div>' +
+              '<h3 class="teacher-profile-name">' + escapeHtml(teacher.name) + '</h3>' +
+              '<p class="teacher-profile-desc">' + escapeHtml(teacher.description) + '</p>' +
             '</div>' +
-            '<div>' +
-              '<h3 class="card-title">' + escapeHtml(teacher.name) + '</h3>' +
-              '<p class="card-subtitle">' + escapeHtml(teacher.description) + '</p>' +
+            '<div class="row-list teacher-credentials-list">' + listItems + '</div>' +
+            '<div class="teacher-profile-actions">' +
+              '<button type="button" class="btn btn-primary btn-sm" data-nav-section="class-details">View Class Timetable →</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Browse 12 Lessons</button>' +
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row-list">' + listItems + '</div>' +
       '</div>'
     );
   }

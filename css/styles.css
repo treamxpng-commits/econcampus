@@ -2164,29 +2164,79 @@ html.dark .timetable-group-title {
   color: var(--text-muted);
 }
 
-.teacher-card-head {
-  display: flex;
-  flex-wrap: wrap;
+.teacher-profile-card {
+  padding: 28px;
+}
+
+.teacher-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 28px;
   align-items: center;
-  gap: 16px;
 }
 
-.teacher-logo-box {
-  width: 142px;
-  height: 80px;
-  border-radius: 11px;
-  background-color: #FFFFFF;
-  border: 1px solid var(--border-hairline);
+.teacher-photo-frame {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  flex-shrink: 0;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  box-shadow: var(--shadow-card);
 }
 
-.teacher-logo-img {
+.teacher-profile-photo {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: 50% 10%;
   display: block;
+}
+
+.teacher-profile-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.teacher-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-primary);
+  margin-bottom: 4px;
+}
+
+.teacher-profile-name {
+  margin: 0;
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.teacher-profile-desc {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.teacher-credentials-list .list-row-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: 15px;
+}
+
+.teacher-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
 }
 
 /* Modals (<dialog>) */
@@ -2539,6 +2589,19 @@ html.dark .timetable-group-title {
   .lesson-top {
     flex-direction: column;
     gap: 12px;
+  }
+
+  .teacher-profile-card {
+    padding: 20px;
+  }
+
+  .teacher-profile-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .teacher-photo-frame {
+    max-width: 260px;
   }
 }
 

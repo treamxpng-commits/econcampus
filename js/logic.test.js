@@ -96,3 +96,13 @@ test('campusDetails.classDetails contains all 3 active online timetable batches'
     });
   });
 });
+
+test('campusDetails.teacherDetails contains Mr. YOSANTHA RAJAGURU details and photo', () => {
+  const td = ECON_DATA.campusDetails.teacherDetails;
+  assert.equal(td.status, 'available');
+  assert.equal(td.name, 'Mr. YOSANTHA RAJAGURU');
+  assert.equal(td.qualifications, 'B.B.Mgt(HRM)SP');
+  assert.equal(td.experience, '10+ Years');
+  assert.equal(td.photo, 'public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg');
+  assert.equal(td.highlights.length, 3);
+});

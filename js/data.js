@@ -497,15 +497,33 @@
         ]
       },
       teacherDetails: {
-        status: 'pending',
+        status: 'available',
         title: 'Teacher Profile',
-        name: 'Details To Be Updated',
+        name: 'Mr. YOSANTHA RAJAGURU',
         role: 'G.C.E. Advanced Level Economics Lecturer',
-        description: 'Educator qualifications, university background, teaching experience, and class message will appear here once provided.',
+        photo: 'public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg',
+        qualifications: 'B.B.Mgt(HRM)SP',
+        experience: '10+ Years',
+        description: 'Sinhala-medium G.C.E. Advanced Level Economics educator guiding thousands of students across Sri Lanka to island and district top ranks.',
         highlights: [
-          'Academic qualifications & credentials — coming soon',
-          'Years of A/L Economics teaching experience — coming soon',
-          'Student guidance & paper discussion methodology — coming soon'
+          {
+            label: 'Academic Qualifications',
+            value: 'B.B.Mgt(HRM)SP',
+            tone: 'tone-indigo',
+            icon: 'degree'
+          },
+          {
+            label: 'A/L Economics Teaching Experience',
+            value: '10+ Years',
+            tone: 'tone-emerald',
+            icon: 'experience'
+          },
+          {
+            label: 'Track Record',
+            value: '4,700+ A Grades · Island & District Top Ranks',
+            tone: 'tone-amber',
+            icon: 'results'
+          }
         ]
       },
       socialMedia: {
