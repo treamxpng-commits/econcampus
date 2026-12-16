@@ -84,3 +84,15 @@ test('resolveInitialSection opens home first by default and respects valid hashe
   assert.equal(EconLogic.resolveInitialSection('#nonexistent', sections), 'home');
 });
 
+test('campusDetails.classDetails contains all 3 active online timetable batches', () => {
+  const cd = ECON_DATA.campusDetails.classDetails;
+  assert.equal(cd.status, 'available');
+  assert.equal(cd.batches.length, 3);
+  assert.deepEqual(cd.batches.map((b) => b.id), ['2028', '2027', '7teen']);
+  cd.batches.forEach((b) => {
+    assert.ok(b.sections.length > 0);
+    b.sections.forEach((sec) => {
+      assert.ok(sec.items.length > 0);
+    });
+  });
+});

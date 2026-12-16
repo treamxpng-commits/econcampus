@@ -420,13 +420,80 @@
 
     campusDetails: {
       classDetails: {
-        status: 'pending',
-        title: 'Class Schedule & Enrollment Details',
-        description: 'Physical and online A/L Economics batch timetables, class fees, and institute locations will be published here once provided.',
-        slots: [
-          { label: 'Theory Classes (2026 / 2027 A/L)', value: 'Schedule to be announced' },
-          { label: 'Revision & Paper Classes', value: 'Schedule to be announced' },
-          { label: 'Class Mode', value: 'Physical & Online — details coming soon' }
+        status: 'available',
+        title: 'Online Class Timetable',
+        description: 'Weekly Zoom online class schedules for 2028, 2027, and 7teen (මාස 17 econ) G.C.E. A/L Economics batches.',
+        batches: [
+          {
+            id: '2028',
+            mode: 'ONLINE',
+            platform: 'Zoom',
+            batchTitle: '2028',
+            sections: [
+              {
+                title: '2028 Theory (Lesson 03 | බදු සහනාධාර පාඩම)',
+                items: [
+                  'සදුදා: ප.ව. 8.00',
+                  'බ්‍රහස්පතින්දා: ප.ව. 9.30'
+                ]
+              }
+            ]
+          },
+          {
+            id: '2027',
+            mode: 'ONLINE',
+            platform: 'Zoom',
+            batchTitle: '2027',
+            sections: [
+              {
+                title: '2027 Theory (Lesson 07)',
+                items: [
+                  'සිකුරාදා සවස 6:00ට',
+                  'අගහරුවාදා සවස 6:00'
+                ]
+              },
+              {
+                title: '2027 Revision (Lesson 02)',
+                items: [
+                  'සිකුරාදා රාත්‍රි 8:30ට',
+                  'ඉරිදා රාත්‍රි 9:30ට'
+                ]
+              },
+              {
+                title: '10 COM පන්ති කාලසටහන',
+                divided: true,
+                bulleted: true,
+                items: [
+                  'අගහරුවාදා රාත්‍රි 8:30ට Lesson 01',
+                  'සිකුරාදා රාත්‍රි 8:30 Lesson 02',
+                  'ඉරිදා රාත්‍රි 9:30 Lesson 02'
+                ]
+              }
+            ]
+          },
+          {
+            id: '7teen',
+            mode: 'ONLINE',
+            platform: 'Zoom',
+            batchTitle: '7teen (මාස 17 econ)',
+            sections: [
+              {
+                title: '12 වසර',
+                items: [
+                  'බදාදා රාත්‍රි 8:00ට',
+                  'බ්‍රහස් රාත්‍රි 9:30ට',
+                  'මුල සිට පන්තිය ඉරිදා රාත්‍රි 7:00ට'
+                ]
+              },
+              {
+                title: '13 වසර පන්ති',
+                items: [
+                  'අගහරු සවස 6:00ට',
+                  'සිකුරාදා සවස 6:00ට'
+                ]
+              }
+            ]
+          }
         ]
       },
       teacherDetails: {

@@ -424,13 +424,13 @@
         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>'
       },
       {
-        kicker: 'Class Information',
-        title: 'Class Schedule & Teacher Profile',
-        desc: 'View 2026 / 2027 A/L Economics class batches, lecturer profile, and official student communication channels.',
-        meta: 'ECON CAMPUS Info',
-        cta: 'View Class Details →',
+        kicker: 'Zoom Online Batches',
+        title: 'Online Class Timetable',
+        desc: 'Weekly Zoom schedules for 2028 Theory, 2027 Theory & Revision, 10 COM, and 7teen (මාස 17 econ) Grade 12 & 13 classes.',
+        meta: '2028 · 2027 · 7teen',
+        cta: 'View Timetable →',
         section: 'class-details',
-        tone: 'tone-rose',
+        tone: 'tone-teal',
         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
       }
     ];
@@ -596,11 +596,11 @@
         svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>'
       },
       {
-        title: 'Class & Teacher Details',
-        sub: 'Schedule, Lecturer Profile & Social Channels',
-        meta: 'Info',
+        title: 'Class Timetable & Batches',
+        sub: 'Online Zoom Schedules · 2028, 2027 & 7teen',
+        meta: 'Active',
         section: 'class-details',
-        tone: 'tone-rose',
+        tone: 'tone-teal',
         svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
       }
     ];
@@ -1018,19 +1018,39 @@
 
   function renderClassDetailsSection() {
     var details = DATA.campusDetails.classDetails;
-    var slotTones = ['tone-teal', 'tone-indigo', 'tone-amber'];
-    var slotIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
-    var tilesHtml = details.slots.map(function (slot, idx) {
-      var tone = slotTones[idx % slotTones.length];
+    var zoomIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
+
+    var cardsHtml = details.batches.map(function (batch) {
+      var sectionsHtml = batch.sections.map(function (sec) {
+        var itemsHtml = sec.items.map(function (line) {
+          return '<li class="timetable-item' + (sec.bulleted ? ' is-bulleted' : '') + '">' + escapeHtml(line) + '</li>';
+        }).join('');
+
+        return (
+          '<div class="timetable-group' + (sec.divided ? ' is-divided' : '') + '">' +
+            '<h4 class="timetable-group-title">' + escapeHtml(sec.title) + '</h4>' +
+            '<ul class="timetable-list">' + itemsHtml + '</ul>' +
+          '</div>'
+        );
+      }).join('');
+
       return (
-        '<div class="info-tile">' +
-          '<div class="info-tile-head">' +
-            '<span class="info-tile-badge ' + tone + '" aria-hidden="true">' + slotIcon + '</span>' +
-            '<div class="info-tile-label">' + escapeHtml(slot.label) + '</div>' +
+        '<article class="timetable-card">' +
+          '<div class="timetable-card-head">' +
+            '<span class="timetable-zoom-badge" aria-hidden="true">' +
+              zoomIcon +
+              '<span class="timetable-zoom-word">zoom</span>' +
+            '</span>' +
+            '<div class="timetable-head-copy">' +
+              '<div class="timetable-mode-row">' +
+                '<h3 class="timetable-mode">' + escapeHtml(batch.mode) + '</h3>' +
+                '<span class="timetable-platform-tag">' + escapeHtml(batch.platform) + '</span>' +
+              '</div>' +
+              '<div class="timetable-batch">' + escapeHtml(batch.batchTitle) + '</div>' +
+            '</div>' +
           '</div>' +
-          '<div class="info-tile-value">' + escapeHtml(slot.value) + '</div>' +
-          '<p class="info-tile-note">Ready to update once class timetable is provided.</p>' +
-        '</div>'
+          '<div class="timetable-body">' + sectionsHtml + '</div>' +
+        '</article>'
       );
     }).join('');
 
@@ -1040,9 +1060,9 @@
           '<h2 class="section-heading">' + escapeHtml(details.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(details.description) + '</p>' +
         '</div>' +
-        '<span class="status-text is-amber">Details To Be Added</span>' +
+        '<span class="status-text is-emerald">Zoom Online · Active</span>' +
       '</div>' +
-      '<div class="info-grid">' + tilesHtml + '</div>'
+      '<div class="timetable-grid">' + cardsHtml + '</div>'
     );
   }
 
