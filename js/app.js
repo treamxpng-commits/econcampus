@@ -228,8 +228,19 @@
     });
   }
 
+  var themeTransitionTimer = null;
+
   function setTheme(theme) {
     var normalized = LOGIC.normalizeTheme(theme);
+    if (normalized !== state.theme) {
+      document.documentElement.classList.add('theme-transitioning');
+      if (themeTransitionTimer) {
+        clearTimeout(themeTransitionTimer);
+      }
+      themeTransitionTimer = setTimeout(function () {
+        document.documentElement.classList.remove('theme-transitioning');
+      }, 280);
+    }
     applyTheme(normalized);
     STORAGE.saveState({
       completedIds: state.completedIds,
@@ -238,21 +249,33 @@
     });
   }
 
+  function triggerSectionTransition() {
+    var mainEl = document.getElementById('main-content');
+    if (!mainEl) return;
+    mainEl.classList.remove('is-entering');
+    void mainEl.offsetWidth;
+    mainEl.classList.add('is-entering');
+  }
+
   function navigateTo(section) {
     if (!SECTION_META[section]) {
       section = 'dashboard';
     }
+    var sectionChanged = state.activeSection !== section;
     state.activeSection = section;
     if (window.location.hash !== '#' + section) {
       history.replaceState(null, '', '#' + section);
     }
     closeMobileDrawer();
     render();
+    if (sectionChanged) {
+      triggerSectionTransition();
+    }
     var mainEl = document.getElementById('main-content');
     if (mainEl) {
       mainEl.scrollTop = 0;
     }
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function openMobileDrawer() {
@@ -260,7 +283,10 @@
     var backdrop = document.getElementById('mobile-backdrop');
     var menuBtn = document.getElementById('mobile-menu-btn');
     sidebar.classList.add('is-open');
-    backdrop.hidden = false;
+    backdrop.removeAttribute('hidden');
+    requestAnimationFrame(function () {
+      backdrop.classList.add('is-visible');
+    });
     menuBtn.setAttribute('aria-expanded', 'true');
   }
 
@@ -269,7 +295,7 @@
     var backdrop = document.getElementById('mobile-backdrop');
     var menuBtn = document.getElementById('mobile-menu-btn');
     sidebar.classList.remove('is-open');
-    backdrop.hidden = true;
+    backdrop.classList.remove('is-visible');
     menuBtn.setAttribute('aria-expanded', 'false');
   }
 
