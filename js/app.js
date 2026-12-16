@@ -333,8 +333,6 @@
   }
 
   function renderHomePage() {
-    var stats = LOGIC.computeStats(DATA.lessons, state.completedIds, state.recent);
-
     var classResults = [
       {
         value: '4700+',
@@ -379,79 +377,6 @@
       );
     }).join('');
 
-    var hubHighlights = [
-      {
-        kicker: '12 Complete Units · Sinhala Medium',
-        title: 'Structured Lessons 01 – 12',
-        desc: 'Access Reading Books, Lesson Papers, Short Notes, and Past MCQ Answer Guides organized unit by unit.',
-        meta: stats.totalLessons + ' Units · ' + (stats.availableDocuments + 1) + ' Study Files',
-        cta: 'Browse 12 Lessons →',
-        section: 'lessons',
-        tone: 'tone-indigo',
-        featured: true,
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>'
-      },
-      {
-        kicker: 'Online Practice Quizzes',
-        title: 'Interactive Self Exams',
-        desc: 'Instant Google Form topic quizzes covering Production Resources, PPC, Market Equilibrium, and Price Controls.',
-        meta: stats.availableForms + ' Active Forms',
-        cta: 'Open Self Exams →',
-        section: 'self-exams',
-        tone: 'tone-amber',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
-      },
-      {
-        kicker: 'Books & Revision',
-        title: 'Reading Books & Short Notes',
-        desc: 'Core Sinhala-medium Economics textbooks alongside concise revision notes and Memory Book resources.',
-        meta: 'Reading & Notes',
-        cta: 'View Reading Books →',
-        section: 'reading-books',
-        tone: 'tone-emerald',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>'
-      },
-      {
-        kicker: 'Student Workspace',
-        title: 'Learning Dashboard & Tracker',
-        desc: 'Track completed curriculum units, inspect A/L exam mark allocations, and jump directly to archives.',
-        meta: stats.progressPercent + '% Completed',
-        cta: 'Open Dashboard →',
-        section: 'dashboard',
-        tone: 'tone-blue',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>'
-      },
-      {
-        kicker: 'Zoom Online Batches',
-        title: 'Online Class Timetable',
-        desc: 'Weekly Zoom schedules for 2028 Theory, 2027 Theory & Revision, 10 COM, and 7teen (මාස 17 econ) Grade 12 & 13 classes.',
-        meta: '2028 · 2027 · 7teen',
-        cta: 'View Timetable →',
-        section: 'class-details',
-        tone: 'tone-teal',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
-      }
-    ];
-
-    var hubCardsHtml = hubHighlights.map(function (item) {
-      return (
-        '<button type="button" class="home-hub-card ' + item.tone + (item.featured ? ' is-featured' : '') + '" data-nav-section="' + item.section + '">' +
-          '<div class="home-hub-head">' +
-            '<span class="unit-tile-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</span>' +
-            '<span class="home-hub-kicker">' + escapeHtml(item.kicker) + '</span>' +
-          '</div>' +
-          '<div class="home-hub-body">' +
-            '<h3 class="home-hub-title">' + escapeHtml(item.title) + '</h3>' +
-            '<p class="home-hub-desc">' + escapeHtml(item.desc) + '</p>' +
-          '</div>' +
-          '<div class="home-hub-foot">' +
-            '<span>' + escapeHtml(item.meta) + '</span>' +
-            '<span class="unit-tile-arrow">' + escapeHtml(item.cta) + '</span>' +
-          '</div>' +
-        '</button>'
-      );
-    }).join('');
-
     return (
       '<section class="hero-banner hero-banner-home">' +
         '<div class="hero-copy">' +
@@ -483,15 +408,16 @@
         '<div class="results-grid">' + resultsHtml + '</div>' +
       '</section>' +
 
-      '<section class="home-hub-section" aria-label="Explore the Learning Hub">' +
-        '<div class="section-header-bar">' +
-          '<div>' +
-            '<h2 class="section-heading">Explore ECON CAMPUS</h2>' +
-            '<p class="section-subheading">Jump straight into lessons, reading books, self exams, or your student dashboard.</p>' +
-          '</div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="dashboard">Open Student Dashboard</button>' +
-        '</div>' +
-        '<div class="home-hub-grid">' + hubCardsHtml + '</div>' +
+      '<section class="home-preview-section" aria-label="Teacher Profile">' +
+        renderTeacherDetailsSection(true) +
+      '</section>' +
+
+      '<section class="home-preview-section" aria-label="Online Class Timetable">' +
+        renderClassDetailsSection(true) +
+      '</section>' +
+
+      '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
+        renderSocialMediaSection(true) +
       '</section>'
     );
   }
@@ -1015,7 +941,7 @@
     );
   }
 
-  function renderClassDetailsSection() {
+  function renderClassDetailsSection(isHomePreview) {
     var details = DATA.campusDetails.classDetails;
     var zoomIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
 
@@ -1059,19 +985,23 @@
       );
     }).join('');
 
+    var rightHeaderEl = isHomePreview
+      ? '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="class-details">Open Timetable Page →</button>'
+      : '<span class="status-text is-emerald">Zoom Online · Active</span>';
+
     return (
       '<div class="section-header-bar">' +
         '<div>' +
           '<h2 class="section-heading">' + escapeHtml(details.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(details.description) + '</p>' +
         '</div>' +
-        '<span class="status-text is-emerald">Zoom Online · Active</span>' +
+        rightHeaderEl +
       '</div>' +
       '<div class="timetable-grid">' + cardsHtml + '</div>'
     );
   }
 
-  function renderTeacherDetailsSection() {
+  function renderTeacherDetailsSection(isHomePreview) {
     var teacher = DATA.campusDetails.teacherDetails;
     var icons = {
       degree: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>',
@@ -1096,13 +1026,17 @@
       );
     }).join('');
 
+    var rightHeaderEl = isHomePreview
+      ? '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="teacher-details">Open Teacher Profile →</button>'
+      : '<span class="status-text is-emerald">Active Lecturer Profile</span>';
+
     return (
       '<div class="section-header-bar">' +
         '<div>' +
           '<h2 class="section-heading">' + escapeHtml(teacher.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(teacher.role) + '</p>' +
         '</div>' +
-        '<span class="status-text is-emerald">Active Lecturer Profile</span>' +
+        rightHeaderEl +
       '</div>' +
       '<div class="card teacher-profile-card">' +
         '<div class="teacher-profile-grid">' +
@@ -1126,7 +1060,7 @@
     );
   }
 
-  function renderSocialMediaSection() {
+  function renderSocialMediaSection(isHomePreview) {
     var social = DATA.campusDetails.socialMedia;
     var icons = {
       youtube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z"></path><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02"></polygon></svg>',
@@ -1158,13 +1092,17 @@
       );
     }).join('');
 
+    var rightHeaderEl = isHomePreview
+      ? '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="social-media">Open Channels Page →</button>'
+      : '<span class="status-text is-emerald">Official Channels Active</span>';
+
     return (
       '<div class="section-header-bar">' +
         '<div>' +
           '<h2 class="section-heading">' + escapeHtml(social.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(social.description) + '</p>' +
         '</div>' +
-        '<span class="status-text is-emerald">Official Channels Active</span>' +
+        rightHeaderEl +
       '</div>' +
       '<div class="social-grid">' + cardsHtml + '</div>'
     );

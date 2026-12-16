@@ -1290,7 +1290,8 @@ html.dark .result-number {
   min-height: 416px;
 }
 
-.home-hub-section {
+.home-hub-section,
+.home-preview-section {
   display: flex;
   flex-direction: column;
   gap: 18px;
