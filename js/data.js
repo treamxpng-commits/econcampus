@@ -584,8 +584,8 @@
             tone: 'tone-teal',
             icon: 'phone',
             actions: [
-              { label: 'WhatsApp 072 942 9295 ↗', url: 'https://wa.me/94729429295', external: true, primary: true },
-              { label: 'WhatsApp 071 342 9295 ↗', url: 'https://wa.me/94713429295', external: true, primary: false }
+              { label: '072 942 9295 ↗', url: 'https://wa.me/94729429295', external: true, primary: true },
+              { label: '071 342 9295 ↗', url: 'https://wa.me/94713429295', external: true, primary: false }
             ]
           },
           {

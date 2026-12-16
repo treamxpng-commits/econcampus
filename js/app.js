@@ -368,7 +368,7 @@
 
     var resultsHtml = classResults.map(function (item) {
       return (
-        '<div class="result-card">' +
+        '<div class="result-card ' + item.tone + '">' +
           '<div class="result-card-top">' +
             '<div class="result-number">' + escapeHtml(item.value) + '</div>' +
             '<div class="result-icon-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</div>' +
@@ -435,7 +435,7 @@
 
     var hubCardsHtml = hubHighlights.map(function (item) {
       return (
-        '<button type="button" class="home-hub-card' + (item.featured ? ' is-featured' : '') + '" data-nav-section="' + item.section + '">' +
+        '<button type="button" class="home-hub-card ' + item.tone + (item.featured ? ' is-featured' : '') + '" data-nav-section="' + item.section + '">' +
           '<div class="home-hub-head">' +
             '<span class="unit-tile-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</span>' +
             '<span class="home-hub-kicker">' + escapeHtml(item.kicker) + '</span>' +
@@ -515,7 +515,7 @@
         : lesson.examInfo.mcqs + ' MCQs · 1 ' + lesson.examInfo.essayType;
 
       return (
-        '<button type="button" class="unit-tile ' + (isDone ? 'is-completed' : '') + '" data-jump-lesson="' + lesson.id + '">' +
+        '<button type="button" class="unit-tile ' + visual.tone + (isDone ? ' is-completed' : '') + '" data-jump-lesson="' + lesson.id + '">' +
           '<div>' +
             '<div class="unit-tile-top">' +
               '<span class="unit-tile-id">' +
@@ -539,8 +539,9 @@
     var maxMarks = 34;
     var marksBarsHtml = highWeightLessons.map(function (l) {
       var widthPct = Math.round((l.examInfo.totalMarks / maxMarks) * 100);
+      var barTone = getUnitVisual(l.id).tone;
       return (
-        '<div class="marks-row">' +
+        '<div class="marks-row ' + barTone + '">' +
           '<div class="marks-row-head">' +
             '<span class="marks-row-title">' + escapeHtml(l.code + ' · ' + l.titleSi) + '</span>' +
             '<span class="marks-row-val">' + l.examInfo.totalMarks + ' Marks</span>' +
@@ -629,7 +630,7 @@
     return (
       '<div class="overview-band">' +
         '<section class="kpi-grid" aria-label="Curriculum Overview">' +
-          '<div class="kpi-card">' +
+          '<div class="kpi-card tone-indigo">' +
             '<div>' +
               '<div class="kpi-label">Curriculum Units</div>' +
               '<div class="kpi-value" data-testid="kpi-total-lessons">' + stats.totalLessons + '</div>' +
@@ -639,7 +640,7 @@
               '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>' +
             '</div>' +
           '</div>' +
-          '<div class="kpi-card">' +
+          '<div class="kpi-card tone-blue">' +
             '<div>' +
               '<div class="kpi-label">Study Documents</div>' +
               '<div class="kpi-value" data-testid="kpi-resources">' + (stats.availableDocuments + 1) + '</div>' +
@@ -649,7 +650,7 @@
               '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>' +
             '</div>' +
           '</div>' +
-          '<div class="kpi-card">' +
+          '<div class="kpi-card tone-amber">' +
             '<div>' +
               '<div class="kpi-label">Self Exams</div>' +
               '<div class="kpi-value">' + stats.availableForms + '</div>' +
@@ -659,7 +660,7 @@
               '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
             '</div>' +
           '</div>' +
-          '<div class="kpi-card">' +
+          '<div class="kpi-card tone-emerald">' +
             '<div>' +
               '<div class="kpi-label">Completed Units</div>' +
               '<div class="kpi-value" data-testid="kpi-progress-pct">' + stats.progressPercent + '%</div>' +
@@ -750,7 +751,7 @@
           var displayLabel = key === 'mcqAnswers' ? 'MCQ & Answers' : item.label;
           if (item.status === 'available' && item.url) {
             return (
-              '<button type="button" class="resource-action" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + item.label) + '" data-preview-kicker="' + escapeHtml(item.label) + '" data-lesson-id="' + lesson.id + '">' +
+              '<button type="button" class="resource-action ' + resVisual.tone + '" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + item.label) + '" data-preview-kicker="' + escapeHtml(item.label) + '" data-lesson-id="' + lesson.id + '">' +
                 '<span class="res-action-left">' +
                   '<span class="res-icon-badge ' + resVisual.tone + '" aria-hidden="true">' + resVisual.svg + '</span>' +
                   '<span>' + escapeHtml(displayLabel) + '</span>' +
@@ -784,7 +785,7 @@
         }
 
         return (
-          '<article class="lesson-card ' + (isDone ? 'is-completed' : '') + '" data-lesson-card="' + lesson.id + '">' +
+          '<article class="lesson-card ' + visual.tone + (isDone ? ' is-completed' : '') + '" data-lesson-card="' + lesson.id + '">' +
             '<div class="lesson-top">' +
               '<div class="lesson-head-row">' +
                 '<span class="lesson-head-badge ' + visual.tone + '" aria-hidden="true">' + visual.svg + '</span>' +
@@ -1018,7 +1019,13 @@
     var details = DATA.campusDetails.classDetails;
     var zoomIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
 
+    var batchTones = {
+      '2028': 'tone-blue',
+      '2027': 'tone-amber',
+      '7teen': 'tone-teal'
+    };
     var cardsHtml = details.batches.map(function (batch) {
+      var batchTone = batchTones[batch.id] || 'tone-indigo';
       var sectionsHtml = batch.sections.map(function (sec) {
         var itemsHtml = sec.items.map(function (line) {
           return '<li class="timetable-item' + (sec.bulleted ? ' is-bulleted' : '') + '">' + escapeHtml(line) + '</li>';
@@ -1033,7 +1040,7 @@
       }).join('');
 
       return (
-        '<article class="timetable-card">' +
+        '<article class="timetable-card ' + batchTone + '">' +
           '<div class="timetable-card-head">' +
             '<span class="timetable-zoom-badge" aria-hidden="true">' +
               zoomIcon +
@@ -1139,7 +1146,7 @@
       }).join('');
 
       return (
-        '<article class="info-tile social-tile">' +
+        '<article class="info-tile social-tile ' + escapeHtml(ch.tone || 'tone-indigo') + '">' +
           '<div class="info-tile-head">' +
             '<span class="info-tile-badge ' + escapeHtml(ch.tone || 'tone-indigo') + '" aria-hidden="true">' + iconSvg + '</span>' +
             '<div class="info-tile-label">' + escapeHtml(ch.platform) + '</div>' +
@@ -1418,6 +1425,16 @@
         closePreviewModal();
         closeProgressModal();
         closeMobileDrawer();
+      }
+    });
+
+    window.addEventListener('hashchange', function () {
+      var nextSection = LOGIC.resolveInitialSection(window.location.hash, Object.keys(SECTION_META));
+      if (nextSection !== state.activeSection) {
+        state.activeSection = nextSection;
+        closeMobileDrawer();
+        render();
+        triggerSectionTransition();
       }
     });
 
