@@ -224,6 +224,16 @@
     document.documentElement.setAttribute('data-theme', normalized);
     document.documentElement.classList.toggle('dark', normalized === 'dark');
 
+    var landingLogoImg = document.querySelector('#topbar-landing-brand img');
+    if (landingLogoImg) {
+      landingLogoImg.setAttribute(
+        'src',
+        normalized === 'dark'
+          ? 'public/assets/econ-campus-hero-logo.png'
+          : 'public/assets/econ-campus-logo-transparent.png'
+      );
+    }
+
     var themeButtons = document.querySelectorAll('#theme-switch [data-theme-choice]');
     themeButtons.forEach(function (btn) {
       var isSelected = btn.getAttribute('data-theme-choice') === normalized;
@@ -449,7 +459,7 @@
         '<div class="hero-copy">' +
           '<div class="hero-brand-row">' +
             '<div class="hero-logo-box">' +
-              '<img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="hero-logo-img" />' +
+              '<img src="public/assets/econ-campus-hero-logo.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="hero-logo-img" />' +
             '</div>' +
             '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
           '</div>' +
@@ -461,7 +471,7 @@
           '</div>' +
         '</div>' +
         '<div class="hero-media">' +
-          '<img src="public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
+          '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
         '</div>' +
       '</section>' +
 
