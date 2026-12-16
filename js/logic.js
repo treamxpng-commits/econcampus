@@ -219,6 +219,33 @@
     return 'home';
   }
 
+  /**
+   * Filters FAQ entries by category ('all', 'exams', or 'enrolment').
+   * @param {Array} faqs
+   * @param {string} category
+   * @returns {Array}
+   */
+  function filterFaqs(faqs, category) {
+    if (!Array.isArray(faqs)) return [];
+    var cat = category || 'all';
+    if (cat === 'all') return faqs.slice();
+    return faqs.filter(function (item) {
+      return item && item.category === cat;
+    });
+  }
+
+  /**
+   * Computes next open FAQ ID when an accordion trigger is clicked.
+   * Clicking the currently open item collapses it (returns null).
+   * @param {string|null} currentOpenId
+   * @param {string} clickedId
+   * @returns {string|null}
+   */
+  function toggleFaqId(currentOpenId, clickedId) {
+    if (!clickedId) return currentOpenId || null;
+    return currentOpenId === clickedId ? null : clickedId;
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -228,7 +255,9 @@
     collectResourcesByType: collectResourcesByType,
     normalizeTheme: normalizeTheme,
     toggleTheme: toggleTheme,
-    resolveInitialSection: resolveInitialSection
+    resolveInitialSection: resolveInitialSection,
+    filterFaqs: filterFaqs,
+    toggleFaqId: toggleFaqId
   };
 
   if (typeof module !== 'undefined' && module.exports) {

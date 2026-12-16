@@ -120,3 +120,23 @@ test('campusDetails.socialMedia contains all 6 active student channels', () => {
   assert.ok(urls.includes('https://wa.me/94713429295'));
   assert.ok(urls.includes('https://sites.google.com/view/econ-campus/home'));
 });
+
+test('faqs data and filterFaqs / toggleFaqId behave deterministically', () => {
+  assert.ok(Array.isArray(ECON_DATA.faqs));
+  assert.ok(ECON_DATA.faqs.length >= 6);
+
+  const allFaqs = EconLogic.filterFaqs(ECON_DATA.faqs, 'all');
+  assert.equal(allFaqs.length, ECON_DATA.faqs.length);
+
+  const examFaqs = EconLogic.filterFaqs(ECON_DATA.faqs, 'exams');
+  assert.ok(examFaqs.length >= 2);
+  assert.ok(examFaqs.every((item) => item.category === 'exams'));
+
+  const enrolmentFaqs = EconLogic.filterFaqs(ECON_DATA.faqs, 'enrolment');
+  assert.ok(enrolmentFaqs.length >= 2);
+  assert.ok(enrolmentFaqs.every((item) => item.category === 'enrolment'));
+
+  assert.equal(EconLogic.toggleFaqId(null, 'faq-exam-structure'), 'faq-exam-structure');
+  assert.equal(EconLogic.toggleFaqId('faq-exam-structure', 'faq-class-enrolment'), 'faq-class-enrolment');
+  assert.equal(EconLogic.toggleFaqId('faq-class-enrolment', 'faq-class-enrolment'), null);
+});

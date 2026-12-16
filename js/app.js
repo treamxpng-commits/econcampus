@@ -9,6 +9,8 @@
     activeSection: 'home',
     searchQuery: '',
     lessonFilter: 'all',
+    faqCategory: 'all',
+    openFaqId: 'faq-exam-structure',
     completedIds: [],
     recent: [],
     theme: 'light'
@@ -418,8 +420,122 @@
 
       '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
         renderSocialMediaSection(true) +
+      '</section>' +
+
+      '<section class="home-preview-section faq-section" id="home-faq-section" aria-label="Frequently Asked Questions">' +
+        renderFaqSection() +
       '</section>'
     );
+  }
+
+  function renderFaqSection() {
+    var allFaqs = DATA.faqs || [];
+    var filtered = LOGIC.filterFaqs(allFaqs, state.faqCategory);
+    var examCount = LOGIC.filterFaqs(allFaqs, 'exams').length;
+    var enrolmentCount = LOGIC.filterFaqs(allFaqs, 'enrolment').length;
+
+    var filterTabs = [
+      { id: 'all', label: 'All Questions (' + allFaqs.length + ')' },
+      { id: 'exams', label: 'Exams & Syllabus (' + examCount + ')' },
+      { id: 'enrolment', label: 'Class Enrolments (' + enrolmentCount + ')' }
+    ];
+
+    var tabsHtml = '<div class="filter-tabs" role="tablist" aria-label="Filter frequently asked questions">' + filterTabs.map(function (tab) {
+      var active = state.faqCategory === tab.id;
+      return (
+        '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-faq-filter="' + tab.id + '">' +
+          escapeHtml(tab.label) +
+        '</button>'
+      );
+    }).join('') + '</div>';
+
+    var itemsHtml = filtered.map(function (item, idx) {
+      var isOpen = state.openFaqId === item.id;
+      var numLabel = (idx + 1 < 10 ? '0' : '') + (idx + 1);
+      var panelId = 'faq-panel-' + item.id;
+      var btnId = 'faq-trigger-' + item.id;
+
+      var actions = [];
+      if (item.action) {
+        if (item.action.navSection) {
+          actions.push('<button type="button" class="btn btn-primary btn-sm" data-nav-section="' + escapeHtml(item.action.navSection) + '">' + escapeHtml(item.action.label) + '</button>');
+        } else if (item.action.url) {
+          actions.push('<a href="' + escapeHtml(item.action.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">' + escapeHtml(item.action.label) + '</a>');
+        }
+      }
+      if (item.secondaryAction) {
+        if (item.secondaryAction.navSection) {
+          actions.push('<button type="button" class="btn btn-secondary btn-sm" data-nav-section="' + escapeHtml(item.secondaryAction.navSection) + '">' + escapeHtml(item.secondaryAction.label) + '</button>');
+        } else if (item.secondaryAction.url) {
+          actions.push('<a href="' + escapeHtml(item.secondaryAction.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">' + escapeHtml(item.secondaryAction.label) + '</a>');
+        }
+      }
+
+      var actionsHtml = actions.length > 0
+        ? '<div class="faq-answer-actions">' + actions.join('') + '</div>'
+        : '';
+
+      return (
+        '<article class="faq-item ' + escapeHtml(item.tone || 'tone-indigo') + (isOpen ? ' is-open' : '') + '" data-faq-item="' + escapeHtml(item.id) + '">' +
+          '<h3 class="faq-question-heading">' +
+            '<button type="button" id="' + escapeHtml(btnId) + '" class="faq-trigger" aria-expanded="' + (isOpen ? 'true' : 'false') + '" aria-controls="' + escapeHtml(panelId) + '" data-faq-toggle="' + escapeHtml(item.id) + '">' +
+              '<span class="faq-trigger-main">' +
+                '<span class="faq-meta-row">' +
+                  '<span class="faq-index tabular">' + escapeHtml(numLabel) + '</span>' +
+                  '<span class="faq-meta-sep" aria-hidden="true">·</span>' +
+                  '<span class="faq-category-label">' + escapeHtml(item.categoryLabel) + '</span>' +
+                '</span>' +
+                '<span class="faq-question-text">' + escapeHtml(item.question) + '</span>' +
+              '</span>' +
+              '<span class="faq-chevron" aria-hidden="true">' +
+                '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>' +
+              '</span>' +
+            '</button>' +
+          '</h3>' +
+          '<div id="' + escapeHtml(panelId) + '" class="faq-panel" role="region" aria-labelledby="' + escapeHtml(btnId) + '" aria-hidden="' + (isOpen ? 'false' : 'true') + '"' + (isOpen ? '' : ' inert') + '>' +
+            '<div class="faq-panel-inner">' +
+              '<div class="faq-answer-body">' +
+                '<p class="faq-answer-text">' + escapeHtml(item.answer) + '</p>' +
+                actionsHtml +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">Frequently Asked Questions</h2>' +
+          '<p class="section-subheading">Quick answers on G.C.E. A/L Economics exam structure, study resources, and Zoom class enrolments.</p>' +
+        '</div>' +
+        tabsHtml +
+      '</div>' +
+      '<div class="faq-list" id="faq-list">' + itemsHtml + '</div>'
+    );
+  }
+
+  function updateFaqOpenStateInDom() {
+    var faqItems = document.querySelectorAll('#faq-list [data-faq-item]');
+    faqItems.forEach(function (itemEl) {
+      var id = itemEl.getAttribute('data-faq-item');
+      var isOpen = state.openFaqId === id;
+      itemEl.classList.toggle('is-open', isOpen);
+      var btn = itemEl.querySelector('[data-faq-toggle]');
+      var panel = itemEl.querySelector('.faq-panel');
+      if (btn) {
+        btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      }
+      if (panel) {
+        panel.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+        if (isOpen) {
+          panel.removeAttribute('inert');
+        } else {
+          panel.setAttribute('inert', '');
+        }
+      }
+    });
   }
 
   function renderDashboard() {
@@ -1307,6 +1423,30 @@
       if (filterBtn) {
         state.lessonFilter = filterBtn.getAttribute('data-lesson-filter');
         render();
+        return;
+      }
+
+      var faqFilterBtn = event.target.closest('[data-faq-filter]');
+      if (faqFilterBtn) {
+        state.faqCategory = faqFilterBtn.getAttribute('data-faq-filter');
+        var matchingFaqs = LOGIC.filterFaqs(DATA.faqs || [], state.faqCategory);
+        if (!matchingFaqs.some(function (f) { return f.id === state.openFaqId; })) {
+          state.openFaqId = matchingFaqs.length > 0 ? matchingFaqs[0].id : null;
+        }
+        var faqSectionEl = document.getElementById('home-faq-section');
+        if (faqSectionEl) {
+          faqSectionEl.innerHTML = renderFaqSection();
+        } else {
+          render();
+        }
+        return;
+      }
+
+      var faqToggleBtn = event.target.closest('[data-faq-toggle]');
+      if (faqToggleBtn) {
+        var clickedFaqId = faqToggleBtn.getAttribute('data-faq-toggle');
+        state.openFaqId = LOGIC.toggleFaqId(state.openFaqId, clickedFaqId);
+        updateFaqOpenStateInDom();
         return;
       }
 

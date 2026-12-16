@@ -601,7 +601,65 @@
           }
         ]
       }
-    }
+    },
+
+    faqs: [
+      {
+        id: 'faq-exam-structure',
+        category: 'exams',
+        categoryLabel: 'Exams & Syllabus',
+        tone: 'tone-indigo',
+        question: 'How is the G.C.E. A/L Economics exam paper structured across Lessons 01 to 12?',
+        answer: 'The national G.C.E. Advanced Level Economics examination consists of Part I (50 multiple-choice questions) and Part II (Structured and Essay questions across Microeconomics, Macroeconomics, Money & Banking, Public Finance, International Trade, Development, and the Sri Lankan Economy). Each unit card in ECON CAMPUS displays the exact MCQ count and mark weight—for example, Lesson 02 carries 34 marks and Lesson 11 carries 32 marks.',
+        action: { label: 'Browse 12 Lessons →', navSection: 'lessons' }
+      },
+      {
+        id: 'faq-class-enrolment',
+        category: 'enrolment',
+        categoryLabel: 'Class Enrolments',
+        tone: 'tone-teal',
+        question: 'How do I enrol in the 2028, 2027, or 7teen (මාස 17 econ) Zoom online classes?',
+        answer: 'All active ECON CAMPUS batches—2028 Theory, 2027 Theory & Revision (including 10 COM), and 7teen (මාස 17 econ)—are conducted live online via Zoom. To register and receive your weekly Zoom links, send a WhatsApp message to the Assistant on 070 644 4353 or contact Mr. Yosantha Rajaguru directly on 072 942 9295 or 071 342 9295.',
+        action: { label: 'WhatsApp Assistant ↗', url: 'https://wa.me/94706444353', external: true },
+        secondaryAction: { label: 'View Class Timetable →', navSection: 'class-details' }
+      },
+      {
+        id: 'faq-study-materials',
+        category: 'exams',
+        categoryLabel: 'Exams & Syllabus',
+        tone: 'tone-emerald',
+        question: 'Are Reading Books, Short Notes, Lesson Papers, and MCQ Guides free to access?',
+        answer: 'Yes. Students can preview and open the official Full Syllabus PDF, Reading Books, Lesson Papers, Short Notes, the shared Memory Book folder, and MCQ Answer Guides (up to 2024/2025) directly inside the ECON CAMPUS document viewer or in Google Drive.',
+        action: { label: 'Open Study Dashboard →', navSection: 'dashboard' }
+      },
+      {
+        id: 'faq-self-exams',
+        category: 'exams',
+        categoryLabel: 'Exams & Syllabus',
+        tone: 'tone-amber',
+        question: 'How do the online Self-Exam Google Forms help with exam preparation?',
+        answer: 'Interactive Google Form quizzes are available for Lesson 01 (Production Resources, PPC, Market Structure), Lesson 02 (Demand, Supply & Elasticity), and Lesson 03 (Government Intervention & Price Controls). You can complete each quiz inside the built-in modal for instant self-evaluation and mark completed lessons in your personal progress tracker.',
+        action: { label: 'Open Self Exams →', navSection: 'self-exams' }
+      },
+      {
+        id: 'faq-catch-up',
+        category: 'enrolment',
+        categoryLabel: 'Class Enrolments',
+        tone: 'tone-violet',
+        question: 'Can students join mid-year or start from the beginning if they missed earlier units?',
+        answer: 'Yes. Students who want to catch up from Lesson 01 can join the 7teen (මාස 17 econ) "මුල සිට පන්තිය" session on Sundays at 7:00 PM or follow the 2027 Revision classes on Friday and Sunday nights, while revising earlier Reading Books, Short Notes, and @econcampus YouTube lessons.',
+        action: { label: 'Check Class Schedule →', navSection: 'class-details' }
+      },
+      {
+        id: 'faq-student-support',
+        category: 'enrolment',
+        categoryLabel: 'Class Enrolments',
+        tone: 'tone-blue',
+        question: 'Where can I get timetable updates, announcements, and extra Economics videos?',
+        answer: 'Follow ECON CAMPUS on YouTube (@econcampus), Instagram (@yosantha_econ_rajaguru), and Facebook (facebook.com/econcampus) for lesson recordings, revision tips, and exam updates, or message the WhatsApp Assistant (070 644 4353) for immediate class assistance.',
+        action: { label: 'Social & Contact Channels →', navSection: 'social-media' }
+      }
+    ]
   };
 
   if (typeof module !== 'undefined' && module.exports) {
