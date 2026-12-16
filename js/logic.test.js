@@ -74,3 +74,13 @@ test('normalizeTheme and toggleTheme handle light and dark modes safely', () => 
   assert.equal(EconLogic.toggleTheme(undefined), 'dark');
 });
 
+test('resolveInitialSection opens home first by default and respects valid hashes', () => {
+  const sections = ['home', 'dashboard', 'lessons', 'self-exams'];
+  assert.equal(EconLogic.resolveInitialSection('', sections), 'home');
+  assert.equal(EconLogic.resolveInitialSection('#', sections), 'home');
+  assert.equal(EconLogic.resolveInitialSection('#home', sections), 'home');
+  assert.equal(EconLogic.resolveInitialSection('#lessons', sections), 'lessons');
+  assert.equal(EconLogic.resolveInitialSection('#dashboard', sections), 'dashboard');
+  assert.equal(EconLogic.resolveInitialSection('#nonexistent', sections), 'home');
+});
+

@@ -8,10 +8,11 @@
   <meta property="og:title" content="ECON CAMPUS" />
   <meta property="og:description" content="G.C.E. Advanced Level Economics Learning Hub with lesson modules, reading books, lesson papers, short notes, MCQ guides, and self-exam forms." />
   <meta property="og:type" content="website" />
+  <meta property="og:image" content="public/assets/aistudio/Untitled_Design_1d7b1593.png" />
   <meta name="theme-color" content="#4F46E5" />
-  <link rel="icon" type="image/svg+xml" href="public/favicon.svg" />
-  <link rel="shortcut icon" href="public/favicon.svg" />
-  <link rel="apple-touch-icon" href="public/favicon.svg" />
+  <link rel="icon" type="image/png" href="public/assets/aistudio/Untitled_Design_1d7b1593.png" />
+  <link rel="shortcut icon" href="public/assets/aistudio/Untitled_Design_1d7b1593.png" />
+  <link rel="apple-touch-icon" href="public/assets/aistudio/Untitled_Design_1d7b1593.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+Sinhala:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -36,18 +37,16 @@
   <script defer src="js/storage.js"></script>
   <script defer src="js/app.js"></script>
 </head>
-<body>
+<body class="is-home">
   <div id="mobile-backdrop" class="mobile-backdrop" hidden></div>
 
   <div class="app-shell">
     <!-- Left Navigation Sidebar -->
     <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
       <div class="sidebar-brand">
-        <a href="#dashboard" class="brand-link" data-nav="dashboard">
-          <span class="brand-mark" aria-hidden="true">EC</span>
-          <span class="brand-text">
-            <span class="brand-title">ECON CAMPUS</span>
-            <span class="brand-subtitle">A/L Economics LMS</span>
+        <a href="#home" class="brand-link" data-nav="home" aria-label="ECON CAMPUS — Home">
+          <span class="brand-logo-box">
+            <img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="brand-logo-img" />
           </span>
         </a>
         <button id="sidebar-close-btn" type="button" class="icon-btn mobile-only" aria-label="Close navigation menu">
@@ -58,7 +57,13 @@
       <nav class="sidebar-nav" aria-label="Sections">
         <div class="nav-group">
           <div class="nav-group-label">Learning Hub</div>
-          <button type="button" class="nav-item is-active" data-section="dashboard">
+          <button type="button" class="nav-item is-active" data-section="home">
+            <span class="nav-icon-badge tone-indigo" aria-hidden="true">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            </span>
+            <span class="nav-label">Home</span>
+          </button>
+          <button type="button" class="nav-item" data-section="dashboard">
             <span class="nav-icon-badge tone-indigo" aria-hidden="true">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
             </span>
@@ -173,11 +178,24 @@
           <button id="mobile-menu-btn" type="button" class="icon-btn mobile-only" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
           </button>
+          <a href="#home" id="topbar-landing-brand" class="topbar-landing-brand" data-nav="home" aria-label="ECON CAMPUS — Home">
+            <span class="topbar-logo-box">
+              <img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="brand-logo-img" />
+            </span>
+          </a>
           <div class="topbar-titles">
-            <h1 id="topbar-title" class="topbar-title">Dashboard</h1>
-            <p id="topbar-subtitle" class="topbar-subtitle">ECON CAMPUS · G.C.E. Advanced Level Economics Portal</p>
+            <h1 id="topbar-title" class="topbar-title">Home</h1>
+            <p id="topbar-subtitle" class="topbar-subtitle">ECON CAMPUS BY YOSANTHA RAJAGURU · G.C.E. A/L Economics</p>
           </div>
         </div>
+
+        <nav id="topbar-landing-nav" class="topbar-landing-nav" aria-label="Primary sections">
+          <button type="button" class="landing-nav-link is-active" data-nav="home">Home</button>
+          <button type="button" class="landing-nav-link" data-nav="dashboard">Dashboard</button>
+          <button type="button" class="landing-nav-link" data-nav="lessons">All Lessons</button>
+          <button type="button" class="landing-nav-link" data-nav="self-exams">Self Exams</button>
+          <button type="button" class="landing-nav-link" data-nav="class-details">Class Details</button>
+        </nav>
 
         <div class="topbar-right">
           <div class="search-wrap">
@@ -202,7 +220,7 @@
             </button>
           </div>
           <button type="button" class="btn btn-primary" id="topbar-primary-btn">
-            All Lessons
+            Enter Learning Hub →
           </button>
         </div>
       </header>

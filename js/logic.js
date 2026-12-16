@@ -205,6 +205,20 @@
     return normalizeTheme(theme) === 'dark' ? 'light' : 'dark';
   }
 
+  /**
+   * Resolves the active section from the URL hash, defaulting first-time visitors to 'home'.
+   * @param {string} hash
+   * @param {Array<string>} validSections
+   * @returns {string}
+   */
+  function resolveInitialSection(hash, validSections) {
+    var clean = String(hash || '').replace(/^#/, '').trim();
+    if (clean && Array.isArray(validSections) && validSections.indexOf(clean) !== -1) {
+      return clean;
+    }
+    return 'home';
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -213,7 +227,8 @@
     recordRecentActivity: recordRecentActivity,
     collectResourcesByType: collectResourcesByType,
     normalizeTheme: normalizeTheme,
-    toggleTheme: toggleTheme
+    toggleTheme: toggleTheme,
+    resolveInitialSection: resolveInitialSection
   };
 
   if (typeof module !== 'undefined' && module.exports) {

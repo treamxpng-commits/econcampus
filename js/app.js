@@ -6,7 +6,7 @@
   var STORAGE = root.EconStorage;
 
   var state = {
-    activeSection: 'dashboard',
+    activeSection: 'home',
     searchQuery: '',
     lessonFilter: 'all',
     completedIds: [],
@@ -15,6 +15,10 @@
   };
 
   var SECTION_META = {
+    home: {
+      title: 'Home',
+      subtitle: 'ECON CAMPUS BY YOSANTHA RAJAGURU · G.C.E. A/L Economics'
+    },
     dashboard: {
       title: 'Dashboard',
       subtitle: 'ECON CAMPUS · G.C.E. Advanced Level Economics Portal'
@@ -259,7 +263,7 @@
 
   function navigateTo(section) {
     if (!SECTION_META[section]) {
-      section = 'dashboard';
+      section = 'home';
     }
     var sectionChanged = state.activeSection !== section;
     state.activeSection = section;
@@ -318,6 +322,170 @@
         '</label>'
       );
     }).join('');
+  }
+
+  function renderHomePage() {
+    var stats = LOGIC.computeStats(DATA.lessons, state.completedIds, state.recent);
+
+    var classResults = [
+      {
+        value: '4700+',
+        labelSi: 'සමස්ත A සාමාර්ථ',
+        labelEn: 'Total A Grades',
+        tone: 'tone-amber',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>'
+      },
+      {
+        value: '3+',
+        labelSi: 'දිවයිනේ ප්‍රමුඛ ස්ථාන',
+        labelEn: 'Island Top Ranks',
+        tone: 'tone-indigo',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>'
+      },
+      {
+        value: '11+',
+        labelSi: 'දිස්ත්‍රික් ප්‍රථමයින්',
+        labelEn: 'District 1st Ranks',
+        tone: 'tone-emerald',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>'
+      },
+      {
+        value: '84+',
+        labelSi: 'දිස්ත්‍රික් මුල් 10 අතර',
+        labelEn: 'District Top 10 Ranks',
+        tone: 'tone-violet',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>'
+      }
+    ];
+
+    var resultsHtml = classResults.map(function (item) {
+      return (
+        '<div class="result-card">' +
+          '<div class="result-card-top">' +
+            '<div class="result-number">' + escapeHtml(item.value) + '</div>' +
+            '<div class="result-icon-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</div>' +
+          '</div>' +
+          '<div class="result-label-si">' + escapeHtml(item.labelSi) + '</div>' +
+          '<div class="result-label-en">' + escapeHtml(item.labelEn) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var hubHighlights = [
+      {
+        kicker: '12 Complete Units · Sinhala Medium',
+        title: 'Structured Lessons 01 – 12',
+        desc: 'Access Reading Books, Lesson Papers, Short Notes, and Past MCQ Answer Guides organized unit by unit.',
+        meta: stats.totalLessons + ' Units · ' + (stats.availableDocuments + 1) + ' Study Files',
+        cta: 'Browse 12 Lessons →',
+        section: 'lessons',
+        tone: 'tone-indigo',
+        featured: true,
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>'
+      },
+      {
+        kicker: 'Online Practice Quizzes',
+        title: 'Interactive Self Exams',
+        desc: 'Instant Google Form topic quizzes covering Production Resources, PPC, Market Equilibrium, and Price Controls.',
+        meta: stats.availableForms + ' Active Forms',
+        cta: 'Open Self Exams →',
+        section: 'self-exams',
+        tone: 'tone-amber',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
+      },
+      {
+        kicker: 'Books & Revision',
+        title: 'Reading Books & Short Notes',
+        desc: 'Core Sinhala-medium Economics textbooks alongside concise revision notes and Memory Book resources.',
+        meta: 'Reading & Notes',
+        cta: 'View Reading Books →',
+        section: 'reading-books',
+        tone: 'tone-emerald',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>'
+      },
+      {
+        kicker: 'Student Workspace',
+        title: 'Learning Dashboard & Tracker',
+        desc: 'Track completed curriculum units, inspect A/L exam mark allocations, and jump directly to archives.',
+        meta: stats.progressPercent + '% Completed',
+        cta: 'Open Dashboard →',
+        section: 'dashboard',
+        tone: 'tone-blue',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>'
+      },
+      {
+        kicker: 'Class Information',
+        title: 'Class Schedule & Teacher Profile',
+        desc: 'View 2026 / 2027 A/L Economics class batches, lecturer profile, and official student communication channels.',
+        meta: 'ECON CAMPUS Info',
+        cta: 'View Class Details →',
+        section: 'class-details',
+        tone: 'tone-rose',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
+      }
+    ];
+
+    var hubCardsHtml = hubHighlights.map(function (item) {
+      return (
+        '<button type="button" class="home-hub-card' + (item.featured ? ' is-featured' : '') + '" data-nav-section="' + item.section + '">' +
+          '<div class="home-hub-head">' +
+            '<span class="unit-tile-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</span>' +
+            '<span class="home-hub-kicker">' + escapeHtml(item.kicker) + '</span>' +
+          '</div>' +
+          '<div class="home-hub-body">' +
+            '<h3 class="home-hub-title">' + escapeHtml(item.title) + '</h3>' +
+            '<p class="home-hub-desc">' + escapeHtml(item.desc) + '</p>' +
+          '</div>' +
+          '<div class="home-hub-foot">' +
+            '<span>' + escapeHtml(item.meta) + '</span>' +
+            '<span class="unit-tile-arrow">' + escapeHtml(item.cta) + '</span>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join('');
+
+    return (
+      '<section class="hero-banner hero-banner-home">' +
+        '<div class="hero-copy">' +
+          '<div class="hero-brand-row">' +
+            '<div class="hero-logo-box">' +
+              '<img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="hero-logo-img" />' +
+            '</div>' +
+            '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
+          '</div>' +
+          '<h2 class="hero-title">ECON CAMPUS<span class="hero-byline">BY YOSANTHA RAJAGURU</span></h2>' +
+          '<p class="hero-desc">Your structured A/L Economics hub across Lessons 01 to 12 with Reading Books, Lesson Papers, Short Notes, MCQ Answer Guides, Self-Exam Forms, and the Full Syllabus.</p>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
+            '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="hero-media">' +
+          '<img src="public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="results-section" aria-label="Decade of Class Results">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">දශකයක් තුළ ගොඩනැගූ ප්‍රතිඵල ඉතිහාසය</h2>' +
+            '<p class="section-subheading">A Decade of Proven G.C.E. Advanced Level Economics Results</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="results-grid">' + resultsHtml + '</div>' +
+      '</section>' +
+
+      '<section class="home-hub-section" aria-label="Explore the Learning Hub">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Explore ECON CAMPUS</h2>' +
+            '<p class="section-subheading">Jump straight into lessons, reading books, self exams, or your student dashboard.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="dashboard">Open Student Dashboard</button>' +
+        '</div>' +
+        '<div class="home-hub-grid">' + hubCardsHtml + '</div>' +
+      '</section>'
+    );
   }
 
   function renderDashboard() {
@@ -452,18 +620,6 @@
 
     return (
       '<div class="overview-band">' +
-        '<section class="hero-banner">' +
-          '<div class="hero-copy">' +
-            '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
-            '<h2 class="hero-title">Welcome to ECON CAMPUS</h2>' +
-            '<p class="hero-desc">Your structured A/L Economics hub across Lessons 01 to 12 with Reading Books, Lesson Papers, Short Notes, MCQ Answer Guides, Self-Exam Forms, and the Full Syllabus.</p>' +
-          '</div>' +
-          '<div class="hero-actions">' +
-            '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
-            '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
-          '</div>' +
-        '</section>' +
-
         '<section class="kpi-grid" aria-label="Curriculum Overview">' +
           '<div class="kpi-card">' +
             '<div>' +
@@ -906,9 +1062,14 @@
       '</div>' +
       '<div class="card">' +
         '<div class="card-header">' +
-          '<div>' +
-            '<h3 class="card-title">' + escapeHtml(teacher.name) + '</h3>' +
-            '<p class="card-subtitle">' + escapeHtml(teacher.description) + '</p>' +
+          '<div class="teacher-card-head">' +
+            '<div class="teacher-logo-box">' +
+              '<img src="public/assets/aistudio/Untitled_Design_1d7b1593.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="teacher-logo-img" />' +
+            '</div>' +
+            '<div>' +
+              '<h3 class="card-title">' + escapeHtml(teacher.name) + '</h3>' +
+              '<p class="card-subtitle">' + escapeHtml(teacher.description) + '</p>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="row-list">' + listItems + '</div>' +
@@ -947,9 +1108,17 @@
   }
 
   function render() {
-    var meta = SECTION_META[state.activeSection] || SECTION_META.dashboard;
+    var meta = SECTION_META[state.activeSection] || SECTION_META.home;
+    var isHome = state.activeSection === 'home';
+
+    document.body.classList.toggle('is-home', isHome);
     document.getElementById('topbar-title').textContent = meta.title;
     document.getElementById('topbar-subtitle').textContent = meta.subtitle;
+
+    var primaryBtn = document.getElementById('topbar-primary-btn');
+    if (primaryBtn) {
+      primaryBtn.textContent = isHome ? 'Enter Learning Hub →' : 'All Lessons';
+    }
 
     // Update active sidebar link
     var navButtons = document.querySelectorAll('.nav-item[data-section]');
@@ -957,8 +1126,17 @@
       btn.classList.toggle('is-active', btn.getAttribute('data-section') === state.activeSection);
     });
 
+    // Update active landing topbar link
+    var landingNavLinks = document.querySelectorAll('#topbar-landing-nav .landing-nav-link');
+    landingNavLinks.forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-nav') === state.activeSection);
+    });
+
     var mainEl = document.getElementById('main-content');
     switch (state.activeSection) {
+      case 'home':
+        mainEl.innerHTML = renderHomePage();
+        break;
       case 'dashboard':
         mainEl.innerHTML = renderDashboard();
         break;
@@ -1005,7 +1183,7 @@
         mainEl.innerHTML = renderSocialMediaSection();
         break;
       default:
-        mainEl.innerHTML = renderDashboard();
+        mainEl.innerHTML = renderHomePage();
         break;
     }
   }
@@ -1020,10 +1198,7 @@
       : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     applyTheme(initialTheme);
 
-    var initialHash = (window.location.hash || '').replace(/^#/, '');
-    if (initialHash && SECTION_META[initialHash]) {
-      state.activeSection = initialHash;
-    }
+    state.activeSection = LOGIC.resolveInitialSection(window.location.hash, Object.keys(SECTION_META));
 
     // Sidebar navigation
     document.getElementById('sidebar').addEventListener('click', function (event) {
@@ -1039,6 +1214,25 @@
       }
     });
 
+    // Landing topbar brand & navigation
+    var landingBrandEl = document.getElementById('topbar-landing-brand');
+    if (landingBrandEl) {
+      landingBrandEl.addEventListener('click', function (event) {
+        event.preventDefault();
+        navigateTo('home');
+      });
+    }
+
+    var landingNavEl = document.getElementById('topbar-landing-nav');
+    if (landingNavEl) {
+      landingNavEl.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-nav]');
+        if (btn) {
+          navigateTo(btn.getAttribute('data-nav'));
+        }
+      });
+    }
+
     // Topbar buttons, theme switcher & search
     var themeSwitchEl = document.getElementById('theme-switch');
     if (themeSwitchEl) {
@@ -1051,7 +1245,7 @@
     }
 
     document.getElementById('topbar-primary-btn').addEventListener('click', function () {
-      navigateTo('lessons');
+      navigateTo(state.activeSection === 'home' ? 'dashboard' : 'lessons');
     });
 
     document.getElementById('global-search').addEventListener('input', function (event) {
