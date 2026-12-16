@@ -224,15 +224,13 @@
     document.documentElement.setAttribute('data-theme', normalized);
     document.documentElement.classList.toggle('dark', normalized === 'dark');
 
-    var landingLogoImg = document.querySelector('#topbar-landing-brand img');
-    if (landingLogoImg) {
-      landingLogoImg.setAttribute(
-        'src',
-        normalized === 'dark'
-          ? 'public/assets/econ-campus-hero-logo.png'
-          : 'public/assets/econ-campus-logo-transparent.png'
-      );
-    }
+    var logoSrc = normalized === 'dark'
+      ? 'public/assets/econ-campus-hero-logo.png'
+      : 'public/assets/econ-campus-logo-transparent.png';
+    var brandLogoImgs = document.querySelectorAll('.brand-logo-img');
+    brandLogoImgs.forEach(function (img) {
+      img.setAttribute('src', logoSrc);
+    });
 
     var themeButtons = document.querySelectorAll('#theme-switch [data-theme-choice]');
     themeButtons.forEach(function (btn) {
@@ -1123,19 +1121,33 @@
 
   function renderSocialMediaSection() {
     var social = DATA.campusDetails.socialMedia;
-    var socialTones = ['tone-rose', 'tone-blue', 'tone-emerald'];
-    var socialIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
-    var cardsHtml = social.channels.map(function (ch, idx) {
-      var tone = socialTones[idx % socialTones.length];
+    var icons = {
+      youtube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z"></path><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02"></polygon></svg>',
+      instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>',
+      facebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path></svg>',
+      whatsapp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>',
+      phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>',
+      globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>'
+    };
+
+    var cardsHtml = social.channels.map(function (ch) {
+      var iconSvg = icons[ch.icon] || icons.globe;
+      var actionsHtml = (ch.actions || []).map(function (act) {
+        var cls = 'btn btn-sm ' + (act.primary ? 'btn-primary' : 'btn-secondary');
+        var extAttrs = act.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+        return '<a href="' + escapeHtml(act.url) + '"' + extAttrs + ' class="' + cls + '">' + escapeHtml(act.label) + '</a>';
+      }).join('');
+
       return (
-        '<div class="info-tile">' +
+        '<article class="info-tile social-tile">' +
           '<div class="info-tile-head">' +
-            '<span class="info-tile-badge ' + tone + '" aria-hidden="true">' + socialIcon + '</span>' +
+            '<span class="info-tile-badge ' + escapeHtml(ch.tone || 'tone-indigo') + '" aria-hidden="true">' + iconSvg + '</span>' +
             '<div class="info-tile-label">' + escapeHtml(ch.platform) + '</div>' +
           '</div>' +
-          '<div class="info-tile-value">' + escapeHtml(ch.handle) + '</div>' +
-          '<p class="info-tile-note">Official link will be connected once provided.</p>' +
-        '</div>'
+          '<div class="info-tile-value tabular">' + escapeHtml(ch.handle) + '</div>' +
+          '<p class="info-tile-note">' + escapeHtml(ch.note) + '</p>' +
+          '<div class="social-tile-actions">' + actionsHtml + '</div>' +
+        '</article>'
       );
     }).join('');
 
@@ -1145,9 +1157,9 @@
           '<h2 class="section-heading">' + escapeHtml(social.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(social.description) + '</p>' +
         '</div>' +
-        '<span class="status-text is-amber">Links Coming Soon</span>' +
+        '<span class="status-text is-emerald">Official Channels Active</span>' +
       '</div>' +
-      '<div class="info-grid">' + cardsHtml + '</div>'
+      '<div class="social-grid">' + cardsHtml + '</div>'
     );
   }
 

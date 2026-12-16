@@ -501,7 +501,7 @@
         title: 'Teacher Profile',
         name: 'Mr. YOSANTHA RAJAGURU',
         role: 'G.C.E. Advanced Level Economics Lecturer',
-        photo: 'public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg',
+        photo: 'src/assets/images/regenerated_image_1797413968024.jpg',
         qualifications: 'B.B.Mgt(HRM)SP',
         experience: '10+ Years',
         description: 'Sinhala-medium G.C.E. Advanced Level Economics educator guiding thousands of students across Sri Lanka to island and district top ranks.',
@@ -527,14 +527,78 @@
         ]
       },
       socialMedia: {
-        status: 'pending',
+        status: 'available',
         title: 'Social Media & Student Channels',
-        description: 'Official YouTube channel, Telegram study groups, WhatsApp announcements, and Facebook page links will be connected here shortly.',
+        description: 'Connect with ECON CAMPUS on YouTube, Instagram, Facebook, WhatsApp, or visit the classic Google Sites archive.',
         channels: [
-          { platform: 'YouTube', handle: 'Channel link coming soon', status: 'coming_soon', url: null },
-          { platform: 'Telegram', handle: 'Study group link coming soon', status: 'coming_soon', url: null },
-          { platform: 'WhatsApp', handle: 'Class hotline coming soon', status: 'coming_soon', url: null },
-          { platform: 'Facebook', handle: 'Official page coming soon', status: 'coming_soon', url: null }
+          {
+            id: 'youtube',
+            platform: 'YouTube',
+            handle: '@econcampus',
+            note: 'Video lessons, revision sessions, and A/L Economics guides.',
+            tone: 'tone-rose',
+            icon: 'youtube',
+            actions: [
+              { label: 'Open YouTube ↗', url: 'https://www.youtube.com/@econcampus', external: true, primary: true }
+            ]
+          },
+          {
+            id: 'instagram',
+            platform: 'Instagram',
+            handle: '@yosantha_econ_rajaguru',
+            note: 'Class updates, study motivation, and quick announcements.',
+            tone: 'tone-violet',
+            icon: 'instagram',
+            actions: [
+              { label: 'Open Instagram ↗', url: 'https://www.instagram.com/yosantha_econ_rajaguru', external: true, primary: true }
+            ]
+          },
+          {
+            id: 'facebook',
+            platform: 'Facebook',
+            handle: 'facebook.com/econcampus',
+            note: 'Official ECON CAMPUS page for batch schedules and results.',
+            tone: 'tone-blue',
+            icon: 'facebook',
+            actions: [
+              { label: 'Open Facebook ↗', url: 'https://facebook.com/econcampus', external: true, primary: true }
+            ]
+          },
+          {
+            id: 'whatsapp-assistant',
+            platform: 'WhatsApp · Assistant',
+            handle: '070 644 4353',
+            note: 'Class registrations, Zoom links, and student support.',
+            tone: 'tone-emerald',
+            icon: 'whatsapp',
+            actions: [
+              { label: 'WhatsApp 070 644 4353 ↗', url: 'https://wa.me/94706444353', external: true, primary: true },
+              { label: 'Call', url: 'tel:0706444353', external: false, primary: false }
+            ]
+          },
+          {
+            id: 'whatsapp-sir',
+            platform: 'WhatsApp · Sir Hotline',
+            handle: '072 942 9295 · 071 342 9295',
+            note: 'Direct WhatsApp & hotline numbers for Mr. Yosantha Rajaguru.',
+            tone: 'tone-teal',
+            icon: 'phone',
+            actions: [
+              { label: 'WhatsApp 072 942 9295 ↗', url: 'https://wa.me/94729429295', external: true, primary: true },
+              { label: 'WhatsApp 071 342 9295 ↗', url: 'https://wa.me/94713429295', external: true, primary: false }
+            ]
+          },
+          {
+            id: 'old-website',
+            platform: 'Previous Website',
+            handle: 'sites.google.com/view/econ-campus',
+            note: 'Classic ECON CAMPUS Google Sites learning archive.',
+            tone: 'tone-indigo',
+            icon: 'globe',
+            actions: [
+              { label: 'Visit Old Website ↗', url: 'https://sites.google.com/view/econ-campus/home', external: true, primary: false }
+            ]
+          }
         ]
       }
     }

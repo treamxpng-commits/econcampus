@@ -103,6 +103,20 @@ test('campusDetails.teacherDetails contains Mr. YOSANTHA RAJAGURU details and ph
   assert.equal(td.name, 'Mr. YOSANTHA RAJAGURU');
   assert.equal(td.qualifications, 'B.B.Mgt(HRM)SP');
   assert.equal(td.experience, '10+ Years');
-  assert.equal(td.photo, 'public/assets/aistudio/WhatsApp_Image_2026-12-16_at_12.09.11_3c58e673.jpeg');
+  assert.equal(td.photo, 'src/assets/images/regenerated_image_1797413968024.jpg');
   assert.equal(td.highlights.length, 3);
+});
+
+test('campusDetails.socialMedia contains all 6 active student channels', () => {
+  const sm = ECON_DATA.campusDetails.socialMedia;
+  assert.equal(sm.status, 'available');
+  assert.equal(sm.channels.length, 6);
+  const urls = sm.channels.flatMap((ch) => ch.actions.map((a) => a.url));
+  assert.ok(urls.includes('https://www.youtube.com/@econcampus'));
+  assert.ok(urls.includes('https://www.instagram.com/yosantha_econ_rajaguru'));
+  assert.ok(urls.includes('https://facebook.com/econcampus'));
+  assert.ok(urls.includes('https://wa.me/94706444353'));
+  assert.ok(urls.includes('https://wa.me/94729429295'));
+  assert.ok(urls.includes('https://wa.me/94713429295'));
+  assert.ok(urls.includes('https://sites.google.com/view/econ-campus/home'));
 });
