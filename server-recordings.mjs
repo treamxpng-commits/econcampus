@@ -1,0 +1,675 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SESSION_SECRET = process.env.SESSION_SECRET
+  ? crypto.createHash('sha256').update(String(process.env.SESSION_SECRET)).digest()
+  : crypto.randomBytes(32);
+
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const VALID_BATCHES = new Set(['2028', '2027', '7teen']);
+
+const DEFAULT_RECORDINGS = [
+  {
+    id: 'rec-2026-12-2028-l03',
+    title: '2028 Theory — Lesson 03 | බදු සහනාධාර හා මිල සීමාකරණය (Part 01)',
+    batch: '2028',
+    month: '2026-12',
+    recordedDate: '2026-12-14',
+    duration: '1h 48m',
+    relatedLessonId: 3,
+    isFreePreview: false,
+    description: 'Specific & ad-valorem taxes, consumer & producer tax incidence, and deadweight loss analysis.',
+    videoUrl: null
+  },
+  {
+    id: 'rec-2026-12-2027-l07',
+    title: '2027 Theory — Lesson 07 | මුදල්, බැංකු හා මිල මට්ටම් (Part 02)',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-13',
+    duration: '2h 05m',
+    relatedLessonId: 7,
+    isFreePreview: false,
+    description: 'Central bank monetary policy tools, money multiplier calculations, and commercial bank credit creation.',
+    videoUrl: null
+  },
+  {
+    id: 'rec-2026-12-7teen-g12',
+    title: '7teen (මාස 17 econ) — 12 වසර මුල සිට පන්තිය | ආර්ථික විද්‍යාව හැඳින්වීම',
+    batch: '7teen',
+    month: '2026-12',
+    recordedDate: '2026-12-08',
+    duration: '1h 35m',
+    relatedLessonId: 1,
+    isFreePreview: true,
+    description: 'Free orientation & Lesson 01 introduction covering scarcity, opportunity cost, and PPC curves.',
+    videoUrl: null
+  },
+  {
+    id: 'rec-2026-11-2027-rev',
+    title: '2027 Revision — Lesson 02 | ඉල්ලුම, සැපයුම හා නම්‍යතාවය (Past Paper Drill)',
+    batch: '2027',
+    month: '2026-11',
+    recordedDate: '2026-11-26',
+    duration: '2h 10m',
+    relatedLessonId: 2,
+    isFreePreview: false,
+    description: 'Price, income, and cross elasticity calculations with structured Part II essay practice.',
+    videoUrl: null
+  },
+  {
+    id: 'rec-2026-11-2028-l02',
+    title: '2028 Theory — Lesson 02 | වෙළඳපොළ සමතුලිතය හා අතිරික්තය',
+    batch: '2028',
+    month: '2026-11',
+    recordedDate: '2026-11-18',
+    duration: '1h 52m',
+    relatedLessonId: 2,
+    isFreePreview: false,
+    description: 'Market equilibrium shifts, consumer surplus, producer surplus, and graphical diagram drills.',
+    videoUrl: null
+  },
+  {
+    id: 'rec-2026-10-7teen-g13',
+    title: '7teen (මාස 17 econ) — 13 වසර පන්ති | රාජ්‍ය ආර්ථිකය (Lesson 08)',
+    batch: '7teen',
+    month: '2026-10',
+    recordedDate: '2026-10-22',
+    duration: '1h 58m',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: 'Government revenue, budget deficits, fiscal policy instruments, and public debt management.',
+    videoUrl: null
+  }
+];
+
+export function normalizePhoneNumber(raw) {
+  if (typeof raw !== 'string') return '';
+  let cleaned = raw.replace(/[\s\-().+]/g, '');
+  if (!/^\d+$/.test(cleaned)) return '';
+  if (/^94\d{9}$/.test(cleaned)) {
+    cleaned = '0' + cleaned.slice(2);
+  }
+  if (cleaned.length < 9 || cleaned.length > 15) return '';
+  return cleaned;
+}
+
+export function isValidMonthKey(value) {
+  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+export function sanitizeHttpsUrl(rawUrl) {
+  if (rawUrl == null || String(rawUrl).trim() === '') {
+    return null;
+  }
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return false;
+    }
+    return parsed.toString();
+  } catch (_err) {
+    return false;
+  }
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash: derived };
+}
+
+export function verifyPassword(password, salt, expectedHashHex) {
+  if (typeof password !== 'string' || typeof salt !== 'string' || typeof expectedHashHex !== 'string') {
+    return false;
+  }
+  const actualBuf = crypto.scryptSync(password, salt, 64);
+  const expectedBuf = Buffer.from(expectedHashHex, 'hex');
+  if (actualBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function constantTimeStringDigestEqual(a, b) {
+  const hashA = crypto.createHash('sha256').update(String(a)).digest();
+  const hashB = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function signSessionToken(payload) {
+  const body = {
+    sub: payload.sub,
+    role: payload.role,
+    exp: Date.now() + SESSION_TTL_MS
+  };
+  const encoded = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token) {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.sub !== 'string' || typeof parsed.role !== 'string' || typeof parsed.exp !== 'number') {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch (_err) {
+    return null;
+  }
+}
+
+export function createRecordingsService(baseDir) {
+  const dataDir = path.join(baseDir, 'server-data');
+  const dbPath = path.join(dataDir, 'recordings-db.json');
+
+  function ensureDbLoaded() {
+    fs.mkdirSync(dataDir, { recursive: true });
+    if (!fs.existsSync(dbPath)) {
+      const initial = {
+        adminAuth: null,
+        students: [],
+        recordings: DEFAULT_RECORDINGS
+      };
+      writeDb(initial);
+      return initial;
+    }
+    try {
+      const raw = fs.readFileSync(dbPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      return {
+        adminAuth: parsed && parsed.adminAuth ? parsed.adminAuth : null,
+        students: Array.isArray(parsed && parsed.students) ? parsed.students : [],
+        recordings: Array.isArray(parsed && parsed.recordings) ? parsed.recordings : DEFAULT_RECORDINGS
+      };
+    } catch (_err) {
+      const fallback = {
+        adminAuth: null,
+        students: [],
+        recordings: DEFAULT_RECORDINGS
+      };
+      return fallback;
+    }
+  }
+
+  function writeDb(db) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, dbPath);
+  }
+
+  function getEnvAdminPasscode() {
+    return typeof process.env.ECON_ADMIN_PASSCODE === 'string'
+      ? process.env.ECON_ADMIN_PASSCODE.trim()
+      : '';
+  }
+
+  function isAdminConfigured(db) {
+    return Boolean(getEnvAdminPasscode() || (db.adminAuth && db.adminAuth.hash && db.adminAuth.salt));
+  }
+
+  function sendJson(res, statusCode, payload) {
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    res.end(JSON.stringify(payload));
+  }
+
+  function readJsonBody(req) {
+    return new Promise((resolve, reject) => {
+      let totalBytes = 0;
+      const chunks = [];
+      req.on('data', (chunk) => {
+        totalBytes += chunk.length;
+        if (totalBytes > 64 * 1024) {
+          reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (chunks.length === 0) {
+          resolve({});
+          return;
+        }
+        try {
+          const text = Buffer.concat(chunks).toString('utf8');
+          const parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            reject(Object.assign(new Error('Invalid JSON object'), { statusCode: 400 }));
+            return;
+          }
+          resolve(parsed);
+        } catch (_err) {
+          reject(Object.assign(new Error('Malformed JSON body'), { statusCode: 400 }));
+        }
+      });
+      req.on('error', (err) => {
+        reject(Object.assign(err, { statusCode: 400 }));
+      });
+    });
+  }
+
+  function authenticateRequest(req, db) {
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Bearer ')) return null;
+    const token = header.slice(7).trim();
+    const session = verifySessionToken(token);
+    if (!session) return null;
+
+    if (session.role === 'admin') {
+      return { role: 'admin', sub: 'admin', name: 'Teacher Admin' };
+    }
+
+    if (session.role === 'student') {
+      const student = db.students.find((s) => s.phone === session.sub);
+      if (!student) return null;
+      return {
+        role: 'student',
+        sub: student.phone,
+        name: student.name,
+        phone: student.phone,
+        batch: student.batch,
+        paidMonths: Array.isArray(student.paidMonths) ? student.paidMonths : []
+      };
+    }
+
+    return null;
+  }
+
+  function sanitizeStudent(student) {
+    return {
+      phone: student.phone,
+      name: student.name,
+      batch: student.batch,
+      paidMonths: Array.isArray(student.paidMonths) ? student.paidMonths : [],
+      createdAt: student.createdAt
+    };
+  }
+
+  function buildRecordingsResponse(db, authUser) {
+    const isAdmin = authUser.role === 'admin';
+    const paidMonths = isAdmin ? [] : (authUser.paidMonths || []);
+
+    const items = db.recordings.map((rec) => {
+      const unlocked = isAdmin || rec.isFreePreview === true || paidMonths.includes(rec.month);
+      return {
+        id: rec.id,
+        title: rec.title,
+        batch: rec.batch,
+        month: rec.month,
+        recordedDate: rec.recordedDate,
+        duration: rec.duration,
+        relatedLessonId: rec.relatedLessonId || null,
+        isFreePreview: Boolean(rec.isFreePreview),
+        description: rec.description || '',
+        unlocked,
+        videoUrl: unlocked ? (rec.videoUrl || null) : null
+      };
+    });
+
+    const availableMonths = Array.from(new Set(db.recordings.map((r) => r.month)))
+      .filter(isValidMonthKey)
+      .sort((a, b) => b.localeCompare(a));
+
+    return {
+      user: isAdmin
+        ? { role: 'admin', name: 'Teacher Admin' }
+        : {
+            role: 'student',
+            name: authUser.name,
+            phone: authUser.phone,
+            batch: authUser.batch,
+            paidMonths
+          },
+      availableMonths,
+      recordings: items,
+      students: isAdmin ? db.students.map(sanitizeStudent) : undefined
+    };
+  }
+
+  return async function handleApiRequest(req, res, urlPath) {
+    const db = ensureDbLoaded();
+
+    try {
+      if (req.method === 'GET' && urlPath === '/api/recordings/status') {
+        sendJson(res, 200, {
+          adminConfigured: isAdminConfigured(db),
+          usingEnvPasscode: Boolean(getEnvAdminPasscode())
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/recordings/register') {
+        const body = await readJsonBody(req);
+        const phone = normalizePhoneNumber(body.phone);
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+
+        if (!phone) {
+          sendJson(res, 400, { error: 'Enter a valid mobile phone number (e.g. 070 644 4353).' });
+          return;
+        }
+        if (name.length < 2 || name.length > 80) {
+          sendJson(res, 400, { error: 'Enter your full name (2 to 80 characters).' });
+          return;
+        }
+        if (!VALID_BATCHES.has(batch)) {
+          sendJson(res, 400, { error: 'Select a valid batch (2028, 2027, or 7teen).' });
+          return;
+        }
+        if (password.length < 6 || password.length > 128) {
+          sendJson(res, 400, { error: 'Password must be between 6 and 128 characters.' });
+          return;
+        }
+
+        if (db.students.some((s) => s.phone === phone)) {
+          sendJson(res, 409, { error: 'This phone number is already registered. Please log in instead.' });
+          return;
+        }
+
+        const { salt, hash } = hashPassword(password);
+        const newStudent = {
+          phone,
+          name,
+          batch,
+          passwordSalt: salt,
+          passwordHash: hash,
+          paidMonths: [],
+          createdAt: new Date().toISOString()
+        };
+        db.students.push(newStudent);
+        writeDb(db);
+
+        const token = signSessionToken({ sub: phone, role: 'student' });
+        sendJson(res, 201, {
+          token,
+          user: sanitizeStudent(newStudent)
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/recordings/login') {
+        const body = await readJsonBody(req);
+        const phone = normalizePhoneNumber(body.phone);
+        const password = typeof body.password === 'string' ? body.password : '';
+
+        if (!phone || !password) {
+          sendJson(res, 400, { error: 'Enter both your phone number and password.' });
+          return;
+        }
+
+        const student = db.students.find((s) => s.phone === phone);
+        if (!student || !verifyPassword(password, student.passwordSalt, student.passwordHash)) {
+          sendJson(res, 401, { error: 'Invalid phone number or password.' });
+          return;
+        }
+
+        const token = signSessionToken({ sub: student.phone, role: 'student' });
+        sendJson(res, 200, {
+          token,
+          user: sanitizeStudent(student)
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/claim') {
+        if (getEnvAdminPasscode() || (db.adminAuth && db.adminAuth.hash)) {
+          sendJson(res, 409, { error: 'Teacher Admin passcode is already configured.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (password.length < 6 || password.length > 128) {
+          sendJson(res, 400, { error: 'Teacher Admin password must be 6 to 128 characters.' });
+          return;
+        }
+
+        const { salt, hash } = hashPassword(password);
+        db.adminAuth = {
+          salt,
+          hash,
+          claimedAt: new Date().toISOString()
+        };
+        writeDb(db);
+
+        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        sendJson(res, 201, {
+          token,
+          user: { role: 'admin', name: 'Teacher Admin' }
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/login') {
+        const body = await readJsonBody(req);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!password) {
+          sendJson(res, 400, { error: 'Enter the Teacher Admin passcode.' });
+          return;
+        }
+
+        const envPasscode = getEnvAdminPasscode();
+        let valid = false;
+        if (envPasscode) {
+          valid = constantTimeStringDigestEqual(password, envPasscode);
+        } else if (db.adminAuth && db.adminAuth.salt && db.adminAuth.hash) {
+          valid = verifyPassword(password, db.adminAuth.salt, db.adminAuth.hash);
+        }
+
+        if (!valid) {
+          sendJson(res, 401, { error: 'Invalid Teacher Admin passcode.' });
+          return;
+        }
+
+        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        sendJson(res, 200, {
+          token,
+          user: { role: 'admin', name: 'Teacher Admin' }
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/recordings') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Please log in with your phone number and password.' });
+          return;
+        }
+        sendJson(res, 200, buildRecordingsResponse(db, authUser));
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/students') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+
+        const body = await readJsonBody(req);
+        const phone = normalizePhoneNumber(body.phone);
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const batch = typeof body.batch === 'string' ? body.batch.trim() : '2027';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const paidMonths = Array.isArray(body.paidMonths)
+          ? Array.from(new Set(body.paidMonths.filter(isValidMonthKey))).sort((a, b) => b.localeCompare(a))
+          : [];
+
+        if (!phone) {
+          sendJson(res, 400, { error: 'Enter a valid student phone number.' });
+          return;
+        }
+        if (!VALID_BATCHES.has(batch)) {
+          sendJson(res, 400, { error: 'Select a valid batch (2028, 2027, or 7teen).' });
+          return;
+        }
+
+        const existingIdx = db.students.findIndex((s) => s.phone === phone);
+        if (existingIdx !== -1) {
+          const existing = db.students[existingIdx];
+          if (name.length >= 2 && name.length <= 80) {
+            existing.name = name;
+          }
+          existing.batch = batch;
+          existing.paidMonths = paidMonths;
+          if (password.length > 0) {
+            if (password.length < 6 || password.length > 128) {
+              sendJson(res, 400, { error: 'New password must be 6 to 128 characters.' });
+              return;
+            }
+            const nextCreds = hashPassword(password);
+            existing.passwordSalt = nextCreds.salt;
+            existing.passwordHash = nextCreds.hash;
+          }
+          writeDb(db);
+          sendJson(res, 200, { student: sanitizeStudent(existing) });
+          return;
+        }
+
+        if (name.length < 2 || name.length > 80) {
+          sendJson(res, 400, { error: 'Enter student full name (2 to 80 characters).' });
+          return;
+        }
+        if (password.length < 6 || password.length > 128) {
+          sendJson(res, 400, { error: 'Initial student password must be 6 to 128 characters.' });
+          return;
+        }
+
+        const creds = hashPassword(password);
+        const created = {
+          phone,
+          name,
+          batch,
+          passwordSalt: creds.salt,
+          passwordHash: creds.hash,
+          paidMonths,
+          createdAt: new Date().toISOString()
+        };
+        db.students.push(created);
+        writeDb(db);
+        sendJson(res, 201, { student: sanitizeStudent(created) });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/recordings') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+
+        const body = await readJsonBody(req);
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
+        const month = typeof body.month === 'string' ? body.month.trim() : '';
+        const recordedDate = typeof body.recordedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.recordedDate.trim())
+          ? body.recordedDate.trim()
+          : `${month}-01`;
+        const duration = typeof body.duration === 'string' && body.duration.trim()
+          ? body.duration.trim().slice(0, 30)
+          : '1h 30m';
+        const description = typeof body.description === 'string'
+          ? body.description.trim().slice(0, 400)
+          : '';
+        const isFreePreview = Boolean(body.isFreePreview);
+        const videoUrl = sanitizeHttpsUrl(body.videoUrl);
+
+        if (title.length < 3 || title.length > 160) {
+          sendJson(res, 400, { error: 'Recording title must be 3 to 160 characters.' });
+          return;
+        }
+        if (!VALID_BATCHES.has(batch)) {
+          sendJson(res, 400, { error: 'Select a valid batch (2028, 2027, or 7teen).' });
+          return;
+        }
+        if (!isValidMonthKey(month)) {
+          sendJson(res, 400, { error: 'Select a valid recording month (YYYY-MM).' });
+          return;
+        }
+        if (videoUrl === false) {
+          sendJson(res, 400, { error: 'Video URL must be a valid https:// link (YouTube, Google Drive, Vimeo, or MP4).' });
+          return;
+        }
+
+        const newRec = {
+          id: `rec-${month}-${crypto.randomUUID().slice(0, 8)}`,
+          title,
+          batch,
+          month,
+          recordedDate,
+          duration,
+          relatedLessonId: null,
+          isFreePreview,
+          description,
+          videoUrl
+        };
+        db.recordings.unshift(newRec);
+        writeDb(db);
+        sendJson(res, 201, { recording: newRec });
+        return;
+      }
+
+      if (req.method === 'DELETE' && urlPath.startsWith('/api/admin/recordings/')) {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+
+        const id = decodeURIComponent(urlPath.slice('/api/admin/recordings/'.length));
+        const idx = db.recordings.findIndex((r) => r.id === id);
+        if (idx === -1) {
+          sendJson(res, 404, { error: 'Recording not found.' });
+          return;
+        }
+        db.recordings.splice(idx, 1);
+        writeDb(db);
+        sendJson(res, 200, { deletedId: id });
+        return;
+      }
+
+      sendJson(res, 404, { error: 'API route not found.' });
+    } catch (err) {
+      const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
+      sendJson(res, status, { error: status === 500 ? 'Internal server error.' : err.message });
+    }
+  };
+}

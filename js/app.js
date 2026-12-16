@@ -80,7 +80,29 @@
     'social-media': {
       title: 'Social & Contact',
       subtitle: 'Official student communication channels'
+    },
+    recording: {
+      title: 'RECORDING',
+      subtitle: 'Paid Class Recordings · Login with Phone Number & Password'
     }
+  };
+
+  // In-memory session state (never persisted to localStorage or sessionStorage)
+  var recordingSession = {
+    token: null,
+    user: null,
+    authTab: 'login',
+    adminConfigured: null,
+    usingEnvPasscode: false,
+    selectedMonth: 'all',
+    selectedBatch: 'all',
+    activeRecordingId: null,
+    recordings: [],
+    availableMonths: [],
+    students: [],
+    loading: false,
+    error: '',
+    successMsg: ''
   };
 
   var UNIT_VISUALS = {
@@ -1224,6 +1246,528 @@
     );
   }
 
+  function apiFetch(url, options) {
+    var opts = options || {};
+    var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    if (recordingSession.token) {
+      headers.Authorization = 'Bearer ' + recordingSession.token;
+    }
+    return fetch(url, Object.assign({}, opts, { headers: headers })).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var err = new Error(data && data.error ? data.error : 'Request failed');
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function fetchRecordingStatus() {
+    apiFetch('/api/recordings/status', { method: 'GET' })
+      .then(function (status) {
+        recordingSession.adminConfigured = Boolean(status.adminConfigured);
+        recordingSession.usingEnvPasscode = Boolean(status.usingEnvPasscode);
+        if (state.activeSection === 'recording' && !recordingSession.token) {
+          render();
+        }
+      })
+      .catch(function () {
+        recordingSession.adminConfigured = true;
+      });
+  }
+
+  function loadRecordingsCatalog() {
+    if (!recordingSession.token) return;
+    recordingSession.loading = true;
+    render();
+    apiFetch('/api/recordings', { method: 'GET' })
+      .then(function (data) {
+        recordingSession.loading = false;
+        recordingSession.user = data.user || recordingSession.user;
+        recordingSession.recordings = Array.isArray(data.recordings) ? data.recordings : [];
+        recordingSession.availableMonths = Array.isArray(data.availableMonths) ? data.availableMonths : [];
+        recordingSession.students = Array.isArray(data.students) ? data.students : [];
+        if (recordingSession.activeRecordingId && !recordingSession.recordings.some(function (r) { return r.id === recordingSession.activeRecordingId && r.unlocked; })) {
+          recordingSession.activeRecordingId = null;
+        }
+        render();
+      })
+      .catch(function (err) {
+        recordingSession.loading = false;
+        if (err && err.status === 401) {
+          recordingSession.token = null;
+          recordingSession.user = null;
+          recordingSession.recordings = [];
+          recordingSession.activeRecordingId = null;
+        }
+        recordingSession.error = err ? err.message : 'Unable to load recordings.';
+        render();
+      });
+  }
+
+  function renderRecordingSection() {
+    if (!recordingSession.token) {
+      if (recordingSession.adminConfigured === null) {
+        fetchRecordingStatus();
+      }
+      var authTab = recordingSession.authTab || 'login';
+      var alertHtml = '';
+      if (recordingSession.error) {
+        alertHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(recordingSession.error) + '</div>';
+      } else if (recordingSession.successMsg) {
+        alertHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(recordingSession.successMsg) + '</div>';
+      }
+
+      var tabButtons = [
+        { id: 'login', label: 'Student Login' },
+        { id: 'register', label: 'Register Account' },
+        { id: 'admin', label: 'Teacher Admin' }
+      ].map(function (t) {
+        var active = authTab === t.id;
+        return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-auth-tab="' + t.id + '">' + escapeHtml(t.label) + '</button>';
+      }).join('');
+
+      var formHtml = '';
+      if (authTab === 'login') {
+        formHtml = (
+          '<form id="rec-login-form" class="recording-form" novalidate>' +
+            '<div class="form-field">' +
+              '<label for="rec-login-phone" class="form-label">Phone Number</label>' +
+              '<input id="rec-login-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" autocomplete="tel" required />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="rec-login-password" class="form-label">Password</label>' +
+              '<input id="rec-login-password" name="password" type="password" class="form-input" placeholder="Enter your password" autocomplete="current-password" required />' +
+            '</div>' +
+            '<button type="submit" class="btn btn-primary btn-full">' +
+              (recordingSession.loading ? 'Signing In...' : 'Login to Watch Recordings →') +
+            '</button>' +
+          '</form>'
+        );
+      } else if (authTab === 'register') {
+        formHtml = (
+          '<form id="rec-register-form" class="recording-form" novalidate>' +
+            '<div class="form-field">' +
+              '<label for="rec-reg-name" class="form-label">Student Full Name</label>' +
+              '<input id="rec-reg-name" name="name" type="text" class="form-input" placeholder="e.g. Kasun Perera" autocomplete="name" required />' +
+            '</div>' +
+            '<div class="form-row-2">' +
+              '<div class="form-field">' +
+                '<label for="rec-reg-phone" class="form-label">Phone Number</label>' +
+                '<input id="rec-reg-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" autocomplete="tel" required />' +
+              '</div>' +
+              '<div class="form-field">' +
+                '<label for="rec-reg-batch" class="form-label">Class Batch</label>' +
+                '<select id="rec-reg-batch" name="batch" class="form-select">' +
+                  '<option value="2028">2028 Theory</option>' +
+                  '<option value="2027" selected>2027 Theory / Revision</option>' +
+                  '<option value="7teen">7teen (මාස 17 econ)</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="rec-reg-password" class="form-label">Create Password (min 6 characters)</label>' +
+              '<input id="rec-reg-password" name="password" type="password" class="form-input" placeholder="Choose a secure password" autocomplete="new-password" required />' +
+            '</div>' +
+            '<button type="submit" class="btn btn-primary btn-full">' +
+              (recordingSession.loading ? 'Creating Account...' : 'Register &amp; Enter RECORDING →') +
+            '</button>' +
+          '</form>'
+        );
+      } else {
+        if (recordingSession.adminConfigured === false) {
+          formHtml = (
+            '<form id="rec-admin-claim-form" class="recording-form" novalidate>' +
+              '<p class="rec-form-note">First-run setup: create the Teacher Admin password to manage paid student accounts, unlock months, and publish class recordings.</p>' +
+              '<div class="form-field">' +
+                '<label for="rec-claim-password" class="form-label">Set Teacher Admin Password</label>' +
+                '<input id="rec-claim-password" name="password" type="password" class="form-input" placeholder="Minimum 6 characters" autocomplete="new-password" required />' +
+              '</div>' +
+              '<div class="form-field">' +
+                '<label for="rec-claim-confirm" class="form-label">Confirm Password</label>' +
+                '<input id="rec-claim-confirm" name="confirmPassword" type="password" class="form-input" placeholder="Re-enter password" autocomplete="new-password" required />' +
+              '</div>' +
+              '<button type="submit" class="btn btn-primary btn-full">Claim Teacher Admin Access →</button>' +
+            '</form>'
+          );
+        } else {
+          formHtml = (
+            '<form id="rec-admin-login-form" class="recording-form" novalidate>' +
+              '<div class="form-field">' +
+                '<label for="rec-admin-password" class="form-label">Teacher Admin Passcode</label>' +
+                '<input id="rec-admin-password" name="password" type="password" class="form-input" placeholder="Enter Teacher Admin passcode" autocomplete="current-password" required />' +
+              '</div>' +
+              '<button type="submit" class="btn btn-primary btn-full">Login as Teacher Admin →</button>' +
+            '</form>'
+          );
+        }
+      }
+
+      return (
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">RECORDING · Paid Class Video Portal</h2>' +
+            '<p class="section-subheading">Log in with your student phone number and password to access month-wise Zoom class recordings.</p>' +
+          '</div>' +
+          '<span class="status-text is-emerald">Month-Wise Archive · 2028, 2027 &amp; 7teen</span>' +
+        '</div>' +
+
+        '<div class="recording-auth-grid">' +
+          '<div class="card recording-info-card">' +
+            '<div class="teacher-kicker">ECON CAMPUS · Student Access</div>' +
+            '<h3 class="recording-portal-title">Watch Missed &amp; Revision Classes Month-Wise</h3>' +
+            '<p class="recording-portal-copy">Recorded sessions for Mr. Yosantha Rajaguru’s online Economics batches are organized by month so paid students can replay every lesson anytime.</p>' +
+            '<div class="row-list">' +
+              '<div class="list-row">' +
+                '<div class="list-row-left">' +
+                  '<div class="list-icon tone-indigo" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg></div>' +
+                  '<div>' +
+                    '<div class="list-row-title">Phone Number &amp; Password Login</div>' +
+                    '<div class="list-row-meta">Sign in using your registered mobile number (07X XXX XXXX)</div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="list-row">' +
+                '<div class="list-row-left">' +
+                  '<div class="list-icon tone-teal" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></div>' +
+                  '<div>' +
+                    '<div class="list-row-title">Organized Month-Wise</div>' +
+                    '<div class="list-row-meta">Filter sessions by month (December, November, October) and batch</div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="list-row">' +
+                '<div class="list-row-left">' +
+                  '<div class="list-icon tone-emerald" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg></div>' +
+                  '<div>' +
+                    '<div class="list-row-title">Activate Paid Months via Assistant</div>' +
+                    '<div class="list-row-meta">Send your monthly payment slip to WhatsApp 070 644 4353</div>' +
+                  '</div>' +
+                '</div>' +
+                '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">WhatsApp ↗</a>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="card recording-auth-card">' +
+            '<div class="filter-tabs recording-auth-tabs" role="tablist" aria-label="RECORDING authentication options">' + tabButtons + '</div>' +
+            alertHtml +
+            formHtml +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var user = recordingSession.user || { role: 'student', name: 'Student' };
+    var isAdmin = user.role === 'admin';
+    var paidMonths = Array.isArray(user.paidMonths) ? user.paidMonths : [];
+    var recordings = recordingSession.recordings || [];
+    var availableMonths = recordingSession.availableMonths || [];
+
+    var userSummary = isAdmin
+      ? 'Teacher Admin · Full Access & Management'
+      : escapeHtml(user.name + ' · ' + user.phone + ' · Batch ' + user.batch + ' · ' + (paidMonths.length > 0 ? paidMonths.length + ' Paid Month(s)' : 'Free Preview Active'));
+
+    var alertBannerHtml = '';
+    if (recordingSession.error) {
+      alertBannerHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(recordingSession.error) + '</div>';
+    } else if (recordingSession.successMsg) {
+      alertBannerHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(recordingSession.successMsg) + '</div>';
+    }
+
+    // Active Video Player Stage
+    var playerHtml = '';
+    if (recordingSession.activeRecordingId) {
+      var activeRec = recordings.find(function (r) { return r.id === recordingSession.activeRecordingId && r.unlocked; });
+      if (activeRec) {
+        var embedInfo = LOGIC.toVideoEmbedInfo(activeRec.videoUrl);
+        var mediaStage = '';
+        if (embedInfo.kind === 'iframe') {
+          mediaStage = '<div class="recording-video-frame"><iframe src="' + escapeHtml(embedInfo.embedUrl) + '" title="' + escapeHtml(activeRec.title) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>';
+        } else if (embedInfo.kind === 'video') {
+          mediaStage = '<div class="recording-video-frame"><video controls preload="metadata" src="' + escapeHtml(embedInfo.embedUrl) + '"></video></div>';
+        } else {
+          var lessonBtn = activeRec.relatedLessonId
+            ? '<button type="button" class="btn btn-primary btn-sm" data-jump-lesson="' + activeRec.relatedLessonId + '">Open Lesson ' + escapeHtml(activeRec.relatedLessonId) + ' Study Materials →</button>'
+            : '';
+          mediaStage = (
+            '<div class="recording-player-placeholder">' +
+              '<div class="recording-play-emblem" aria-hidden="true">' +
+                '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>' +
+              '</div>' +
+              '<h4 class="recording-placeholder-title">' + escapeHtml(activeRec.title) + '</h4>' +
+              '<p class="recording-placeholder-copy">' + escapeHtml(activeRec.description || 'Session unlocked for your account.') + '</p>' +
+              '<p class="recording-placeholder-meta">' +
+                (isAdmin
+                  ? 'No video URL attached yet. Add a YouTube or Google Drive video URL in the Teacher Admin panel below to stream directly here.'
+                  : 'Your access is unlocked for ' + escapeHtml(LOGIC.formatMonthLabel(activeRec.month)) + '. When Mr. Yosantha Rajaguru attaches the private session link, it streams right here.') +
+              '</p>' +
+              '<div class="recording-placeholder-actions">' +
+                lessonBtn +
+                '<button type="button" class="btn btn-secondary btn-sm" data-rec-close-player="1">Close Player</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        playerHtml = (
+          '<section id="recording-player-stage" class="card recording-player-card" aria-label="Active Class Recording Player">' +
+            '<div class="card-header">' +
+              '<div>' +
+                '<div class="lesson-kicker">' + escapeHtml(LOGIC.formatMonthLabel(activeRec.month) + ' · Batch ' + activeRec.batch + ' · ' + activeRec.duration) + '</div>' +
+                '<h3 class="card-title">' + escapeHtml(activeRec.title) + '</h3>' +
+              '</div>' +
+              '<div class="list-row-actions">' +
+                (embedInfo.externalUrl ? '<a href="' + escapeHtml(embedInfo.externalUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open Video ↗</a>' : '') +
+                '<button type="button" class="btn btn-secondary btn-sm" data-rec-close-player="1">Close Player</button>' +
+              '</div>' +
+            '</div>' +
+            mediaStage +
+          '</section>'
+        );
+      }
+    }
+
+    // Month filter tabs & Batch filter tabs
+    var monthTabs = [{ id: 'all', label: 'All Months (' + recordings.length + ')' }].concat(
+      availableMonths.map(function (m) {
+        var count = recordings.filter(function (r) { return r.month === m; }).length;
+        return { id: m, label: LOGIC.formatMonthLabel(m) + ' (' + count + ')' };
+      })
+    );
+
+    var monthTabsHtml = '<div class="filter-tabs" role="tablist" aria-label="Filter recordings by month">' + monthTabs.map(function (tab) {
+      var active = recordingSession.selectedMonth === tab.id;
+      return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-month="' + escapeHtml(tab.id) + '">' + escapeHtml(tab.label) + '</button>';
+    }).join('') + '</div>';
+
+    var batchTabs = [
+      { id: 'all', label: 'All Batches' },
+      { id: '2028', label: '2028' },
+      { id: '2027', label: '2027' },
+      { id: '7teen', label: '7teen' }
+    ];
+
+    var batchTabsHtml = '<div class="filter-tabs" role="tablist" aria-label="Filter recordings by batch">' + batchTabs.map(function (tab) {
+      var active = recordingSession.selectedBatch === tab.id;
+      return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-batch="' + escapeHtml(tab.id) + '">' + escapeHtml(tab.label) + '</button>';
+    }).join('') + '</div>';
+
+    var groupedMonths = LOGIC.groupRecordingsByMonth(recordings, recordingSession.selectedMonth, recordingSession.selectedBatch);
+    var batchToneMap = { '2028': 'tone-blue', '2027': 'tone-amber', '7teen': 'tone-teal' };
+
+    var groupsHtml = '';
+    if (groupedMonths.length === 0) {
+      groupsHtml = (
+        '<div class="card"><div class="empty-state">' +
+          '<h3 class="empty-state-title">No recordings match this filter</h3>' +
+          '<p class="empty-state-copy">Switch back to All Months or All Batches to view the full archive.</p>' +
+        '</div></div>'
+      );
+    } else {
+      groupsHtml = groupedMonths.map(function (group) {
+        var monthUnlockedCount = group.items.filter(function (i) { return i.unlocked; }).length;
+        var monthPaid = isAdmin || paidMonths.indexOf(group.month) !== -1;
+
+        var cardsHtml = group.items.map(function (rec) {
+          var tone = batchToneMap[rec.batch] || 'tone-indigo';
+          var isPlaying = recordingSession.activeRecordingId === rec.id;
+          var actionBtn = rec.unlocked
+            ? '<button type="button" class="btn ' + (isPlaying ? 'btn-success-subtle' : 'btn-primary') + ' btn-sm" data-rec-watch="' + escapeHtml(rec.id) + '">' + (isPlaying ? 'Playing Now' : 'Watch Recording ▶') + '</button>'
+            : '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Unlock via WhatsApp ↗</a>';
+
+          var deleteBtn = isAdmin
+            ? '<button type="button" class="btn btn-ghost btn-sm" data-rec-delete="' + escapeHtml(rec.id) + '">Remove</button>'
+            : '';
+
+          return (
+            '<article class="recording-card ' + tone + (rec.unlocked ? '' : ' is-locked') + '">' +
+              '<div class="recording-card-meta tabular">' +
+                '<span>Batch ' + escapeHtml(rec.batch) + '</span>' +
+                '<span aria-hidden="true">·</span>' +
+                '<span>' + escapeHtml(rec.recordedDate) + '</span>' +
+                '<span aria-hidden="true">·</span>' +
+                '<span>' + escapeHtml(rec.duration) + '</span>' +
+                (rec.isFreePreview ? '<span aria-hidden="true">·</span><span class="status-text is-emerald">Free Preview</span>' : '') +
+              '</div>' +
+              '<h4 class="recording-card-title">' + escapeHtml(rec.title) + '</h4>' +
+              '<p class="recording-card-desc">' + escapeHtml(rec.description) + '</p>' +
+              '<div class="recording-card-foot">' +
+                '<span class="status-text ' + (rec.unlocked ? 'is-emerald' : 'is-amber') + '">' + (rec.unlocked ? 'Unlocked' : 'Locked · Paid Month') + '</span>' +
+                '<div class="list-row-actions">' + deleteBtn + actionBtn + '</div>' +
+              '</div>' +
+            '</article>'
+          );
+        }).join('');
+
+        return (
+          '<section class="month-group" aria-label="' + escapeHtml(group.label) + ' Recordings">' +
+            '<div class="month-group-head">' +
+              '<div>' +
+                '<h3 class="month-group-title">' + escapeHtml(group.label) + '</h3>' +
+                '<p class="month-group-sub tabular">' + group.items.length + (group.items.length === 1 ? ' Recording' : ' Recordings') + ' · ' + monthUnlockedCount + ' Unlocked</p>' +
+              '</div>' +
+              '<span class="status-text ' + (monthPaid ? 'is-emerald' : 'is-amber') + '">' +
+                (monthPaid ? 'Month Active' : 'Paid Month Access Required') +
+              '</span>' +
+            '</div>' +
+            '<div class="recording-grid">' + cardsHtml + '</div>' +
+          '</section>'
+        );
+      }).join('');
+    }
+
+    var adminPanelHtml = '';
+    if (isAdmin) {
+      var monthChoices = availableMonths.length > 0 ? availableMonths : ['2026-12', '2026-11', '2026-10'];
+      var monthCheckboxes = monthChoices.map(function (m) {
+        return (
+          '<label class="month-checkbox-chip">' +
+            '<input type="checkbox" name="paidMonths" value="' + escapeHtml(m) + '" />' +
+            '<span>' + escapeHtml(LOGIC.formatMonthLabel(m)) + '</span>' +
+          '</label>'
+        );
+      }).join('');
+
+      var studentRows = recordingSession.students.length === 0
+        ? '<p class="list-row-meta">No students added yet. Create a student phone + password login above.</p>'
+        : '<div class="row-list">' + recordingSession.students.map(function (stu) {
+            var monthsText = stu.paidMonths && stu.paidMonths.length > 0
+              ? stu.paidMonths.map(LOGIC.formatMonthLabel).join(', ')
+              : 'No paid months yet';
+            return (
+              '<div class="list-row">' +
+                '<div class="list-row-left">' +
+                  '<div>' +
+                    '<div class="list-row-title">' + escapeHtml(stu.name) + ' · <span class="tabular">' + escapeHtml(stu.phone) + '</span></div>' +
+                    '<div class="list-row-meta">Batch ' + escapeHtml(stu.batch) + ' · ' + escapeHtml(monthsText) + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-admin-fill-student="' + escapeHtml(stu.phone) + '">Edit</button>' +
+              '</div>'
+            );
+          }).join('') + '</div>';
+
+      adminPanelHtml = (
+        '<section class="admin-panel-section" aria-label="Teacher Admin Recording and Student Manager">' +
+          '<div class="section-header-bar">' +
+            '<div>' +
+              '<h3 class="section-heading">Teacher Admin Controls</h3>' +
+              '<p class="section-subheading">Manage student phone logins, unlock paid months, and upload month-wise class recording links.</p>' +
+            '</div>' +
+          '</div>' +
+          '<div class="admin-split-grid">' +
+            '<div class="card">' +
+              '<div class="card-header"><div><h4 class="card-title">Student Paid Month Access</h4><p class="card-subtitle">Create or update a student phone login and assign paid months.</p></div></div>' +
+              '<form id="admin-student-form" class="recording-form" novalidate>' +
+                '<div class="form-row-2">' +
+                  '<div class="form-field">' +
+                    '<label for="adm-stu-phone" class="form-label">Student Phone Number</label>' +
+                    '<input id="adm-stu-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" required />' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-stu-name" class="form-label">Student Name</label>' +
+                    '<input id="adm-stu-name" name="name" type="text" class="form-input" placeholder="Full Name" />' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-row-2">' +
+                  '<div class="form-field">' +
+                    '<label for="adm-stu-batch" class="form-label">Batch</label>' +
+                    '<select id="adm-stu-batch" name="batch" class="form-select">' +
+                      '<option value="2028">2028</option>' +
+                      '<option value="2027" selected>2027</option>' +
+                      '<option value="7teen">7teen</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-stu-password" class="form-label">Password (optional if existing)</label>' +
+                    '<input id="adm-stu-password" name="password" type="password" class="form-input" placeholder="Min 6 characters" />' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<span class="form-label">Unlocked Paid Months</span>' +
+                  '<div class="month-checkbox-row">' + monthCheckboxes + '</div>' +
+                '</div>' +
+                '<button type="submit" class="btn btn-primary btn-sm">Save Student Access</button>' +
+              '</form>' +
+              '<div class="admin-students-list">' + studentRows + '</div>' +
+            '</div>' +
+
+            '<div class="card">' +
+              '<div class="card-header"><div><h4 class="card-title">Add Month-Wise Class Recording</h4><p class="card-subtitle">Publish a YouTube, Google Drive, or MP4 class recording link.</p></div></div>' +
+              '<form id="admin-recording-form" class="recording-form" novalidate>' +
+                '<div class="form-field">' +
+                  '<label for="adm-rec-title" class="form-label">Recording Title</label>' +
+                  '<input id="adm-rec-title" name="title" type="text" class="form-input" placeholder="e.g. 2027 Theory — Lesson 08 Part 01" required />' +
+                '</div>' +
+                '<div class="form-row-2">' +
+                  '<div class="form-field">' +
+                    '<label for="adm-rec-batch" class="form-label">Batch</label>' +
+                    '<select id="adm-rec-batch" name="batch" class="form-select">' +
+                      '<option value="2028">2028</option>' +
+                      '<option value="2027" selected>2027</option>' +
+                      '<option value="7teen">7teen</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-rec-month" class="form-label">Month (YYYY-MM)</label>' +
+                    '<input id="adm-rec-month" name="month" type="month" class="form-input tabular" value="2026-12" required />' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-row-2">' +
+                  '<div class="form-field">' +
+                    '<label for="adm-rec-date" class="form-label">Class Date</label>' +
+                    '<input id="adm-rec-date" name="recordedDate" type="date" class="form-input tabular" value="2026-12-16" />' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-rec-duration" class="form-label">Duration</label>' +
+                    '<input id="adm-rec-duration" name="duration" type="text" class="form-input" value="1h 45m" />' +
+                  '</div>' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="adm-rec-url" class="form-label">Video URL (HTTPS YouTube / Google Drive / MP4)</label>' +
+                  '<input id="adm-rec-url" name="videoUrl" type="url" class="form-input" placeholder="https://www.youtube.com/watch?v=..." />' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="adm-rec-desc" class="form-label">Topics Covered</label>' +
+                  '<input id="adm-rec-desc" name="description" type="text" class="form-input" placeholder="Brief summary of lesson concepts covered" />' +
+                '</div>' +
+                '<label class="month-checkbox-chip">' +
+                  '<input type="checkbox" name="isFreePreview" value="1" />' +
+                  '<span>Mark as Free Preview (visible to all logged-in students)</span>' +
+                '</label>' +
+                '<button type="submit" class="btn btn-primary btn-sm">Publish Recording</button>' +
+              '</form>' +
+            '</div>' +
+          '</div>' +
+        '</section>'
+      );
+    }
+
+    return (
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h2 class="section-heading">RECORDING · Month-Wise Class Archive</h2>' +
+          '<p class="section-subheading">' + userSummary + '</p>' +
+        '</div>' +
+        '<div class="list-row-actions">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-rec-refresh="1">Refresh</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-rec-logout="1">Logout</button>' +
+        '</div>' +
+      '</div>' +
+      alertBannerHtml +
+      playerHtml +
+      '<div class="recording-filter-bar">' +
+        monthTabsHtml +
+        batchTabsHtml +
+      '</div>' +
+      '<div class="month-groups-stack">' + groupsHtml + '</div>' +
+      adminPanelHtml
+    );
+  }
+
   function render() {
     var meta = SECTION_META[state.activeSection] || SECTION_META.home;
     var isHome = state.activeSection === 'home';
@@ -1298,6 +1842,9 @@
         break;
       case 'social-media':
         mainEl.innerHTML = renderSocialMediaSection();
+        break;
+      case 'recording':
+        mainEl.innerHTML = renderRecordingSection();
         break;
       default:
         mainEl.innerHTML = renderHomePage();
@@ -1466,6 +2013,259 @@
         state.lessonFilter = 'all';
         document.getElementById('global-search').value = '';
         render();
+        return;
+      }
+
+      var recAuthTabBtn = event.target.closest('[data-rec-auth-tab]');
+      if (recAuthTabBtn) {
+        recordingSession.authTab = recAuthTabBtn.getAttribute('data-rec-auth-tab');
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        render();
+        return;
+      }
+
+      var recMonthBtn = event.target.closest('[data-rec-month]');
+      if (recMonthBtn) {
+        recordingSession.selectedMonth = recMonthBtn.getAttribute('data-rec-month');
+        render();
+        return;
+      }
+
+      var recBatchBtn = event.target.closest('[data-rec-batch]');
+      if (recBatchBtn) {
+        recordingSession.selectedBatch = recBatchBtn.getAttribute('data-rec-batch');
+        render();
+        return;
+      }
+
+      var recWatchBtn = event.target.closest('[data-rec-watch]');
+      if (recWatchBtn) {
+        recordingSession.activeRecordingId = recWatchBtn.getAttribute('data-rec-watch');
+        render();
+        requestAnimationFrame(function () {
+          var playerEl = document.getElementById('recording-player-stage');
+          if (playerEl) {
+            playerEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+        return;
+      }
+
+      if (event.target.closest('[data-rec-close-player]')) {
+        recordingSession.activeRecordingId = null;
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-rec-refresh]')) {
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        loadRecordingsCatalog();
+        return;
+      }
+
+      if (event.target.closest('[data-rec-logout]')) {
+        recordingSession.token = null;
+        recordingSession.user = null;
+        recordingSession.recordings = [];
+        recordingSession.students = [];
+        recordingSession.activeRecordingId = null;
+        recordingSession.authTab = 'login';
+        recordingSession.selectedMonth = 'all';
+        recordingSession.selectedBatch = 'all';
+        recordingSession.error = '';
+        recordingSession.successMsg = 'You have been signed out.';
+        render();
+        return;
+      }
+
+      var fillStudentBtn = event.target.closest('[data-admin-fill-student]');
+      if (fillStudentBtn) {
+        var phoneTarget = fillStudentBtn.getAttribute('data-admin-fill-student');
+        var stu = recordingSession.students.find(function (s) { return s.phone === phoneTarget; });
+        if (stu) {
+          var form = document.getElementById('admin-student-form');
+          if (form) {
+            form.querySelector('[name="phone"]').value = stu.phone;
+            form.querySelector('[name="name"]').value = stu.name;
+            form.querySelector('[name="batch"]').value = stu.batch;
+            form.querySelector('[name="password"]').value = '';
+            form.querySelectorAll('input[name="paidMonths"]').forEach(function (cb) {
+              cb.checked = Array.isArray(stu.paidMonths) && stu.paidMonths.indexOf(cb.value) !== -1;
+            });
+            form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+        return;
+      }
+
+      var delRecBtn = event.target.closest('[data-rec-delete]');
+      if (delRecBtn) {
+        var recId = delRecBtn.getAttribute('data-rec-delete');
+        apiFetch('/api/admin/recordings/' + encodeURIComponent(recId), { method: 'DELETE' })
+          .then(function () {
+            recordingSession.successMsg = 'Recording removed.';
+            recordingSession.error = '';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not delete recording.';
+            render();
+          });
+      }
+    });
+
+    // Main content form submissions for RECORDING login, registration, and admin tools
+    document.getElementById('main-content').addEventListener('submit', function (event) {
+      var form = event.target;
+      if (!form || !form.id) return;
+      event.preventDefault();
+
+      var formData = new FormData(form);
+      recordingSession.error = '';
+      recordingSession.successMsg = '';
+
+      if (form.id === 'rec-login-form') {
+        recordingSession.loading = true;
+        render();
+        apiFetch('/api/recordings/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone: String(formData.get('phone') || ''),
+            password: String(formData.get('password') || '')
+          })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.loading = false;
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.loading = false;
+            recordingSession.error = err ? err.message : 'Login failed.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'rec-register-form') {
+        recordingSession.loading = true;
+        render();
+        apiFetch('/api/recordings/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: String(formData.get('name') || ''),
+            phone: String(formData.get('phone') || ''),
+            batch: String(formData.get('batch') || '2027'),
+            password: String(formData.get('password') || '')
+          })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.loading = false;
+            recordingSession.successMsg = 'Account created. Welcome to RECORDING!';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.loading = false;
+            recordingSession.error = err ? err.message : 'Registration failed.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'rec-admin-claim-form') {
+        var pass = String(formData.get('password') || '');
+        var confirmPass = String(formData.get('confirmPassword') || '');
+        if (pass !== confirmPass) {
+          recordingSession.error = 'Passwords do not match.';
+          render();
+          return;
+        }
+        apiFetch('/api/admin/claim', {
+          method: 'POST',
+          body: JSON.stringify({ password: pass })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.adminConfigured = true;
+            recordingSession.successMsg = 'Teacher Admin passcode claimed.';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not claim Teacher Admin access.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'rec-admin-login-form') {
+        apiFetch('/api/admin/login', {
+          method: 'POST',
+          body: JSON.stringify({ password: String(formData.get('password') || '') })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.successMsg = 'Signed in as Teacher Admin.';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Teacher Admin login failed.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'admin-student-form') {
+        var checkedMonths = formData.getAll('paidMonths').map(String);
+        apiFetch('/api/admin/students', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone: String(formData.get('phone') || ''),
+            name: String(formData.get('name') || ''),
+            batch: String(formData.get('batch') || '2027'),
+            password: String(formData.get('password') || ''),
+            paidMonths: checkedMonths
+          })
+        })
+          .then(function (data) {
+            recordingSession.successMsg = 'Saved paid access for ' + data.student.name + ' (' + data.student.phone + ').';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not save student access.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'admin-recording-form') {
+        apiFetch('/api/admin/recordings', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: String(formData.get('title') || ''),
+            batch: String(formData.get('batch') || '2027'),
+            month: String(formData.get('month') || ''),
+            recordedDate: String(formData.get('recordedDate') || ''),
+            duration: String(formData.get('duration') || ''),
+            videoUrl: String(formData.get('videoUrl') || ''),
+            description: String(formData.get('description') || ''),
+            isFreePreview: formData.get('isFreePreview') === '1'
+          })
+        })
+          .then(function () {
+            recordingSession.successMsg = 'Published new class recording.';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not publish recording.';
+            render();
+          });
       }
     });
 

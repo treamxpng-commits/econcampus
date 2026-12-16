@@ -246,6 +246,135 @@
     return currentOpenId === clickedId ? null : clickedId;
   }
 
+  /**
+   * Normalizes Sri Lankan & standard phone numbers to canonical digits (e.g. +94706444353 -> 0706444353).
+   * Returns empty string when invalid.
+   * @param {string} raw
+   * @returns {string}
+   */
+  function normalizePhoneNumber(raw) {
+    if (typeof raw !== 'string') return '';
+    var cleaned = raw.replace(/[\s\-().+]/g, '');
+    if (!/^\d+$/.test(cleaned)) return '';
+    if (/^94\d{9}$/.test(cleaned)) {
+      cleaned = '0' + cleaned.slice(2);
+    }
+    if (cleaned.length < 9 || cleaned.length > 15) return '';
+    return cleaned;
+  }
+
+  var MONTH_NAMES = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  /**
+   * Formats YYYY-MM keys (e.g. '2026-12') into readable month labels ('December 2026').
+   * @param {string} monthKey
+   * @returns {string}
+   */
+  function formatMonthLabel(monthKey) {
+    var match = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+    if (!match) return String(monthKey || '');
+    var monthIdx = Number(match[2]) - 1;
+    var monthName = MONTH_NAMES[monthIdx] || match[2];
+    return monthName + ' ' + match[1];
+  }
+
+  /**
+   * Filters recordings by month/batch and groups them newest-month-first.
+   * @param {Array} recordings
+   * @param {string} selectedMonth
+   * @param {string} selectedBatch
+   * @returns {Array<{ month: string, label: string, items: Array }>}
+   */
+  function groupRecordingsByMonth(recordings, selectedMonth, selectedBatch) {
+    if (!Array.isArray(recordings)) return [];
+    var monthFilter = selectedMonth && selectedMonth !== 'all' ? selectedMonth : null;
+    var batchFilter = selectedBatch && selectedBatch !== 'all' ? selectedBatch : null;
+
+    var groupsMap = {};
+    recordings.forEach(function (rec) {
+      if (!rec || !rec.month) return;
+      if (monthFilter && rec.month !== monthFilter) return;
+      if (batchFilter && rec.batch !== batchFilter) return;
+      if (!groupsMap[rec.month]) {
+        groupsMap[rec.month] = [];
+      }
+      groupsMap[rec.month].push(rec);
+    });
+
+    return Object.keys(groupsMap)
+      .sort(function (a, b) { return b.localeCompare(a); })
+      .map(function (monthKey) {
+        var items = groupsMap[monthKey].slice().sort(function (a, b) {
+          return String(b.recordedDate || '').localeCompare(String(a.recordedDate || ''));
+        });
+        return {
+          month: monthKey,
+          label: formatMonthLabel(monthKey),
+          items: items
+        };
+      });
+  }
+
+  /**
+   * Converts a trusted HTTPS video URL (YouTube, Google Drive, Vimeo, or MP4/WebM) into safe embed info.
+   * Rejects non-HTTPS and unsafe schemes.
+   * @param {string|null} url
+   * @returns {{ kind: 'iframe'|'video'|'none', embedUrl: string|null, externalUrl: string|null }}
+   */
+  function toVideoEmbedInfo(url) {
+    if (!url || typeof url !== 'string') {
+      return { kind: 'none', embedUrl: null, externalUrl: null };
+    }
+    var trimmed = url.trim();
+    if (!/^https:\/\//i.test(trimmed)) {
+      return { kind: 'none', embedUrl: null, externalUrl: null };
+    }
+
+    var ytMatch = trimmed.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
+    if (ytMatch) {
+      return {
+        kind: 'iframe',
+        embedUrl: 'https://www.youtube.com/embed/' + ytMatch[1] + '?rel=0',
+        externalUrl: trimmed
+      };
+    }
+
+    var driveMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+    if (driveMatch) {
+      return {
+        kind: 'iframe',
+        embedUrl: 'https://drive.google.com/file/d/' + driveMatch[1] + '/preview',
+        externalUrl: trimmed
+      };
+    }
+
+    var vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch) {
+      return {
+        kind: 'iframe',
+        embedUrl: 'https://player.vimeo.com/video/' + vimeoMatch[1],
+        externalUrl: trimmed
+      };
+    }
+
+    if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(trimmed)) {
+      return {
+        kind: 'video',
+        embedUrl: trimmed,
+        externalUrl: trimmed
+      };
+    }
+
+    return {
+      kind: 'iframe',
+      embedUrl: trimmed,
+      externalUrl: trimmed
+    };
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -257,7 +386,11 @@
     toggleTheme: toggleTheme,
     resolveInitialSection: resolveInitialSection,
     filterFaqs: filterFaqs,
-    toggleFaqId: toggleFaqId
+    toggleFaqId: toggleFaqId,
+    normalizePhoneNumber: normalizePhoneNumber,
+    formatMonthLabel: formatMonthLabel,
+    groupRecordingsByMonth: groupRecordingsByMonth,
+    toVideoEmbedInfo: toVideoEmbedInfo
   };
 
   if (typeof module !== 'undefined' && module.exports) {

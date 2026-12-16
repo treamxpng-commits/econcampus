@@ -140,3 +140,47 @@ test('faqs data and filterFaqs / toggleFaqId behave deterministically', () => {
   assert.equal(EconLogic.toggleFaqId('faq-exam-structure', 'faq-class-enrolment'), 'faq-class-enrolment');
   assert.equal(EconLogic.toggleFaqId('faq-class-enrolment', 'faq-class-enrolment'), null);
 });
+
+test('normalizePhoneNumber normalizes Sri Lankan formats and rejects invalid numbers', () => {
+  assert.equal(EconLogic.normalizePhoneNumber('070 644 4353'), '0706444353');
+  assert.equal(EconLogic.normalizePhoneNumber('+94 72-942-9295'), '0729429295');
+  assert.equal(EconLogic.normalizePhoneNumber('94713429295'), '0713429295');
+  assert.equal(EconLogic.normalizePhoneNumber('123'), '');
+  assert.equal(EconLogic.normalizePhoneNumber('abc-123'), '');
+});
+
+test('formatMonthLabel and groupRecordingsByMonth organize recordings newest month first', () => {
+  assert.equal(EconLogic.formatMonthLabel('2026-12'), 'December 2026');
+  assert.equal(EconLogic.formatMonthLabel('2026-10'), 'October 2026');
+
+  const sample = [
+    { id: 'r1', month: '2026-10', batch: '2028', recordedDate: '2026-10-15' },
+    { id: 'r2', month: '2026-12', batch: '2027', recordedDate: '2026-12-05' },
+    { id: 'r3', month: '2026-12', batch: '2028', recordedDate: '2026-12-12' }
+  ];
+
+  const groupedAll = EconLogic.groupRecordingsByMonth(sample, 'all', 'all');
+  assert.deepEqual(groupedAll.map((g) => g.month), ['2026-12', '2026-10']);
+  assert.deepEqual(groupedAll[0].items.map((i) => i.id), ['r3', 'r2']);
+
+  const groupedBatch = EconLogic.groupRecordingsByMonth(sample, 'all', '2028');
+  assert.equal(groupedBatch.length, 2);
+  assert.equal(groupedBatch[0].items.length, 1);
+  assert.equal(groupedBatch[0].items[0].id, 'r3');
+});
+
+test('toVideoEmbedInfo enforces HTTPS and converts YouTube/Drive/MP4 URLs safely', () => {
+  assert.equal(EconLogic.toVideoEmbedInfo('javascript:alert(1)').kind, 'none');
+  assert.equal(EconLogic.toVideoEmbedInfo('http://example.com/video.mp4').kind, 'none');
+
+  const yt = EconLogic.toVideoEmbedInfo('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(yt.kind, 'iframe');
+  assert.equal(yt.embedUrl, 'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0');
+
+  const drive = EconLogic.toVideoEmbedInfo('https://drive.google.com/file/d/1aDUOzrSusI1N6APDnpK3DVk-y4YvWbC-/view');
+  assert.equal(drive.kind, 'iframe');
+  assert.equal(drive.embedUrl, 'https://drive.google.com/file/d/1aDUOzrSusI1N6APDnpK3DVk-y4YvWbC-/preview');
+
+  const mp4 = EconLogic.toVideoEmbedInfo('https://cdn.example.com/lesson1.mp4');
+  assert.equal(mp4.kind, 'video');
+});
