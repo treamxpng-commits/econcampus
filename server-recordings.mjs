@@ -8,6 +8,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const VALID_BATCHES = new Set(['2028', '2027', '7teen']);
+const TEACHER_ADMIN_PHONES = new Set(['0729429295', '0713429295', '0706444353']);
 
 const DEFAULT_RECORDINGS = [
   {
@@ -230,6 +231,22 @@ export function createRecordingsService(baseDir) {
     return Boolean(getEnvAdminPasscode() || (db.adminAuth && db.adminAuth.hash && db.adminAuth.salt));
   }
 
+  function verifyAdminPasscode(db, rawPassword) {
+    if (typeof rawPassword !== 'string' || !rawPassword) return false;
+    const trimmed = rawPassword.trim();
+    const envPasscode = getEnvAdminPasscode();
+    if (envPasscode) {
+      if (constantTimeStringDigestEqual(rawPassword, envPasscode)) return true;
+      if (trimmed && trimmed !== rawPassword && constantTimeStringDigestEqual(trimmed, envPasscode)) return true;
+      return false;
+    }
+    if (db.adminAuth && db.adminAuth.salt && db.adminAuth.hash) {
+      if (verifyPassword(rawPassword, db.adminAuth.salt, db.adminAuth.hash)) return true;
+      if (trimmed && trimmed !== rawPassword && verifyPassword(trimmed, db.adminAuth.salt, db.adminAuth.hash)) return true;
+    }
+    return false;
+  }
+
   function sendJson(res, statusCode, payload) {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -388,6 +405,11 @@ export function createRecordingsService(baseDir) {
           return;
         }
 
+        if (TEACHER_ADMIN_PHONES.has(phone)) {
+          sendJson(res, 409, { error: 'This number belongs to an official ECON CAMPUS teacher account. Log in with your Teacher Admin passcode.' });
+          return;
+        }
+
         if (db.students.some((s) => s.phone === phone)) {
           sendJson(res, 409, { error: 'This phone number is already registered. Please log in instead.' });
           return;
@@ -422,6 +444,26 @@ export function createRecordingsService(baseDir) {
         if (!phone || !password) {
           sendJson(res, 400, { error: 'Enter both your phone number and password.' });
           return;
+        }
+
+        if (TEACHER_ADMIN_PHONES.has(phone)) {
+          if (!isAdminConfigured(db)) {
+            sendJson(res, 400, { error: 'Teacher Admin password is not set yet. Switch to the Teacher Admin tab to set it first.' });
+            return;
+          }
+          if (verifyAdminPasscode(db, password)) {
+            const token = signSessionToken({ sub: 'admin', role: 'admin' });
+            sendJson(res, 200, {
+              token,
+              user: { role: 'admin', name: 'Teacher Admin', phone }
+            });
+            return;
+          }
+          const studentMatch = db.students.find((s) => s.phone === phone);
+          if (!studentMatch || !verifyPassword(password, studentMatch.passwordSalt, studentMatch.passwordHash)) {
+            sendJson(res, 401, { error: 'Invalid teacher passcode. Enter your Teacher Admin passcode or ECON_ADMIN_PASSCODE.' });
+            return;
+          }
         }
 
         const student = db.students.find((s) => s.phone === phone);
@@ -467,6 +509,10 @@ export function createRecordingsService(baseDir) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/login') {
+        if (!isAdminConfigured(db)) {
+          sendJson(res, 400, { error: 'Teacher Admin password is not set yet. Use the first-run setup form to create it.' });
+          return;
+        }
         const body = await readJsonBody(req);
         const password = typeof body.password === 'string' ? body.password : '';
         if (!password) {
@@ -474,15 +520,7 @@ export function createRecordingsService(baseDir) {
           return;
         }
 
-        const envPasscode = getEnvAdminPasscode();
-        let valid = false;
-        if (envPasscode) {
-          valid = constantTimeStringDigestEqual(password, envPasscode);
-        } else if (db.adminAuth && db.adminAuth.salt && db.adminAuth.hash) {
-          valid = verifyPassword(password, db.adminAuth.salt, db.adminAuth.hash);
-        }
-
-        if (!valid) {
+        if (!verifyAdminPasscode(db, password)) {
           sendJson(res, 401, { error: 'Invalid Teacher Admin passcode.' });
           return;
         }

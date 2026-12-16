@@ -1329,6 +1329,15 @@
         return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-auth-tab="' + t.id + '">' + escapeHtml(t.label) + '</button>';
       }).join('');
 
+      function renderPasswordInput(id, name, placeholder, autocomplete) {
+        return (
+          '<div class="password-input-wrap">' +
+            '<input id="' + id + '" name="' + name + '" type="password" class="form-input" placeholder="' + escapeHtml(placeholder) + '" autocomplete="' + autocomplete + '" required />' +
+            '<button type="button" class="password-toggle-btn" data-toggle-password="' + id + '" aria-pressed="false" aria-label="Show password">Show</button>' +
+          '</div>'
+        );
+      }
+
       var formHtml = '';
       if (authTab === 'login') {
         formHtml = (
@@ -1339,11 +1348,12 @@
             '</div>' +
             '<div class="form-field">' +
               '<label for="rec-login-password" class="form-label">Password</label>' +
-              '<input id="rec-login-password" name="password" type="password" class="form-input" placeholder="Enter your password" autocomplete="current-password" required />' +
+              renderPasswordInput('rec-login-password', 'password', 'Enter your password', 'current-password') +
             '</div>' +
             '<button type="submit" class="btn btn-primary btn-full">' +
               (recordingSession.loading ? 'Signing In...' : 'Login to Watch Recordings →') +
             '</button>' +
+            '<p class="rec-auth-hint">Teacher account? Sign in here with <strong>072 942 9295</strong> or <strong>071 342 9295</strong> and your Teacher Admin passcode, or switch to the <strong>Teacher Admin</strong> tab.</p>' +
           '</form>'
         );
       } else if (authTab === 'register') {
@@ -1369,7 +1379,7 @@
             '</div>' +
             '<div class="form-field">' +
               '<label for="rec-reg-password" class="form-label">Create Password (min 6 characters)</label>' +
-              '<input id="rec-reg-password" name="password" type="password" class="form-input" placeholder="Choose a secure password" autocomplete="new-password" required />' +
+              renderPasswordInput('rec-reg-password', 'password', 'Choose a secure password', 'new-password') +
             '</div>' +
             '<button type="submit" class="btn btn-primary btn-full">' +
               (recordingSession.loading ? 'Creating Account...' : 'Register &amp; Enter RECORDING →') +
@@ -1377,29 +1387,39 @@
           '</form>'
         );
       } else {
-        if (recordingSession.adminConfigured === false) {
+        if (recordingSession.adminConfigured === null) {
+          formHtml = '<p class="rec-form-note">Checking Teacher Admin setup...</p>';
+        } else if (recordingSession.adminConfigured === false) {
           formHtml = (
             '<form id="rec-admin-claim-form" class="recording-form" novalidate>' +
               '<p class="rec-form-note">First-run setup: create the Teacher Admin password to manage paid student accounts, unlock months, and publish class recordings.</p>' +
               '<div class="form-field">' +
                 '<label for="rec-claim-password" class="form-label">Set Teacher Admin Password</label>' +
-                '<input id="rec-claim-password" name="password" type="password" class="form-input" placeholder="Minimum 6 characters" autocomplete="new-password" required />' +
+                renderPasswordInput('rec-claim-password', 'password', 'Minimum 6 characters', 'new-password') +
               '</div>' +
               '<div class="form-field">' +
                 '<label for="rec-claim-confirm" class="form-label">Confirm Password</label>' +
-                '<input id="rec-claim-confirm" name="confirmPassword" type="password" class="form-input" placeholder="Re-enter password" autocomplete="new-password" required />' +
+                renderPasswordInput('rec-claim-confirm', 'confirmPassword', 'Re-enter password', 'new-password') +
               '</div>' +
-              '<button type="submit" class="btn btn-primary btn-full">Claim Teacher Admin Access →</button>' +
+              '<button type="submit" class="btn btn-primary btn-full">' +
+                (recordingSession.loading ? 'Claiming Access...' : 'Claim Teacher Admin Access →') +
+              '</button>' +
             '</form>'
           );
         } else {
+          var adminHint = recordingSession.usingEnvPasscode
+            ? 'Using the <code>ECON_ADMIN_PASSCODE</code> secret configured in Settings → Secrets. Enter that passcode below (or sign in on Student Login with teacher phone <strong>072 942 9295</strong> + that passcode).'
+            : 'Enter the Teacher Admin password set during first-run setup (or sign in on Student Login with teacher phone <strong>072 942 9295</strong> + your password).';
           formHtml = (
             '<form id="rec-admin-login-form" class="recording-form" novalidate>' +
+              '<p class="rec-form-note">' + adminHint + '</p>' +
               '<div class="form-field">' +
                 '<label for="rec-admin-password" class="form-label">Teacher Admin Passcode</label>' +
-                '<input id="rec-admin-password" name="password" type="password" class="form-input" placeholder="Enter Teacher Admin passcode" autocomplete="current-password" required />' +
+                renderPasswordInput('rec-admin-password', 'password', 'Enter Teacher Admin passcode', 'current-password') +
               '</div>' +
-              '<button type="submit" class="btn btn-primary btn-full">Login as Teacher Admin →</button>' +
+              '<button type="submit" class="btn btn-primary btn-full">' +
+                (recordingSession.loading ? 'Signing In...' : 'Login as Teacher Admin →') +
+              '</button>' +
             '</form>'
           );
         }
@@ -2016,11 +2036,28 @@
         return;
       }
 
+      var togglePwdBtn = event.target.closest('[data-toggle-password]');
+      if (togglePwdBtn) {
+        var targetId = togglePwdBtn.getAttribute('data-toggle-password');
+        var pwdInput = targetId ? document.getElementById(targetId) : null;
+        if (pwdInput) {
+          var revealing = pwdInput.type === 'password';
+          pwdInput.type = revealing ? 'text' : 'password';
+          togglePwdBtn.textContent = revealing ? 'Hide' : 'Show';
+          togglePwdBtn.setAttribute('aria-pressed', String(revealing));
+          togglePwdBtn.setAttribute('aria-label', revealing ? 'Hide password' : 'Show password');
+        }
+        return;
+      }
+
       var recAuthTabBtn = event.target.closest('[data-rec-auth-tab]');
       if (recAuthTabBtn) {
         recordingSession.authTab = recAuthTabBtn.getAttribute('data-rec-auth-tab');
         recordingSession.error = '';
         recordingSession.successMsg = '';
+        if (recordingSession.authTab === 'admin') {
+          fetchRecordingStatus();
+        }
         render();
         return;
       }
@@ -2185,6 +2222,8 @@
           render();
           return;
         }
+        recordingSession.loading = true;
+        render();
         apiFetch('/api/admin/claim', {
           method: 'POST',
           body: JSON.stringify({ password: pass })
@@ -2193,10 +2232,12 @@
             recordingSession.token = data.token;
             recordingSession.user = data.user;
             recordingSession.adminConfigured = true;
+            recordingSession.loading = false;
             recordingSession.successMsg = 'Teacher Admin passcode claimed.';
             loadRecordingsCatalog();
           })
           .catch(function (err) {
+            recordingSession.loading = false;
             recordingSession.error = err ? err.message : 'Could not claim Teacher Admin access.';
             render();
           });
@@ -2204,6 +2245,8 @@
       }
 
       if (form.id === 'rec-admin-login-form') {
+        recordingSession.loading = true;
+        render();
         apiFetch('/api/admin/login', {
           method: 'POST',
           body: JSON.stringify({ password: String(formData.get('password') || '') })
@@ -2211,10 +2254,12 @@
           .then(function (data) {
             recordingSession.token = data.token;
             recordingSession.user = data.user;
+            recordingSession.loading = false;
             recordingSession.successMsg = 'Signed in as Teacher Admin.';
             loadRecordingsCatalog();
           })
           .catch(function (err) {
+            recordingSession.loading = false;
             recordingSession.error = err ? err.message : 'Teacher Admin login failed.';
             render();
           });
@@ -2316,6 +2361,7 @@
       }
     });
 
+    fetchRecordingStatus();
     render();
   }
 

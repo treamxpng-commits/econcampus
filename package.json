@@ -8,7 +8,7 @@
     "build": "node -e \"import('fs').then(fs=>{fs.mkdirSync('dist',{recursive:true});for(const f of ['index.html','google13c51b32e2aa42d0.html','server.mjs','server-recordings.mjs','css','js','public','src'])if(fs.existsSync(f))fs.cpSync(f,'dist/'+f,{recursive:true});console.log('Static HTML/CSS/JS build ready in dist/');})\"",
     "preview": "node server.mjs",
     "clean": "rm -rf dist",
-    "lint": "node --check server.mjs server-recordings.mjs js/data.js js/logic.js js/storage.js js/app.js && node --test js/logic.test.js"
+    "lint": "node --check server.mjs server-recordings.mjs js/data.js js/logic.js js/storage.js js/app.js && node --test js/logic.test.js server-recordings.test.mjs"
   },
   "dependencies": {
     "@vercel/speed-insights": "^2.1.1"
