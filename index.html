@@ -317,5 +317,26 @@
       document.head.appendChild(script);
     })();
   </script>
+
+  <!-- Vercel Web Analytics (HTML / Vanilla JS) -->
+  <script>
+    (function () {
+      if (window.va) return;
+      window.va = function () {
+        window.vaq = window.vaq || [];
+        window.vaq.push(arguments);
+      };
+      var host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app')) {
+        return;
+      }
+      var script = document.createElement('script');
+      script.src = '/_vercel/insights/script.js';
+      script.defer = true;
+      script.dataset.sdkn = '@vercel/analytics';
+      script.dataset.sdkv = '2.0.1';
+      document.head.appendChild(script);
+    })();
+  </script>
 </body>
 </html>
