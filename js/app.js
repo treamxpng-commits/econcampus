@@ -92,8 +92,13 @@
     token: null,
     user: null,
     authTab: 'login',
+    studentResetMode: false,
+    adminResetMode: false,
     adminConfigured: null,
     usingEnvPasscode: false,
+    hasRecoveryKey: false,
+    issuedResetCode: null,
+    issuedRecoveryKey: null,
     selectedMonth: 'all',
     selectedBatch: 'all',
     activeRecordingId: null,
@@ -1377,6 +1382,7 @@
       .then(function (status) {
         recordingSession.adminConfigured = Boolean(status.adminConfigured);
         recordingSession.usingEnvPasscode = Boolean(status.usingEnvPasscode);
+        recordingSession.hasRecoveryKey = Boolean(status.hasRecoveryKey);
         if (state.activeSection === 'recording' && !recordingSession.token) {
           render();
         }
@@ -1416,6 +1422,15 @@
   }
 
   function renderRecordingSection() {
+    function renderPasswordInput(id, name, placeholder, autocomplete) {
+      return (
+        '<div class="password-input-wrap">' +
+          '<input id="' + id + '" name="' + name + '" type="password" class="form-input" placeholder="' + escapeHtml(placeholder) + '" autocomplete="' + autocomplete + '" required />' +
+          '<button type="button" class="password-toggle-btn" data-toggle-password="' + id + '" aria-pressed="false" aria-label="Show password">Show</button>' +
+        '</div>'
+      );
+    }
+
     if (!recordingSession.token) {
       if (recordingSession.adminConfigured === null) {
         fetchRecordingStatus();
@@ -1437,33 +1452,61 @@
         return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-auth-tab="' + t.id + '">' + escapeHtml(t.label) + '</button>';
       }).join('');
 
-      function renderPasswordInput(id, name, placeholder, autocomplete) {
-        return (
-          '<div class="password-input-wrap">' +
-            '<input id="' + id + '" name="' + name + '" type="password" class="form-input" placeholder="' + escapeHtml(placeholder) + '" autocomplete="' + autocomplete + '" required />' +
-            '<button type="button" class="password-toggle-btn" data-toggle-password="' + id + '" aria-pressed="false" aria-label="Show password">Show</button>' +
-          '</div>'
-        );
-      }
-
       var formHtml = '';
       if (authTab === 'login') {
-        formHtml = (
-          '<form id="rec-login-form" class="recording-form" novalidate>' +
-            '<div class="form-field">' +
-              '<label for="rec-login-phone" class="form-label">Phone Number</label>' +
-              '<input id="rec-login-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" autocomplete="tel" required />' +
-            '</div>' +
-            '<div class="form-field">' +
-              '<label for="rec-login-password" class="form-label">Password</label>' +
-              renderPasswordInput('rec-login-password', 'password', 'Enter your password', 'current-password') +
-            '</div>' +
-            '<button type="submit" class="btn btn-primary btn-full">' +
-              (recordingSession.loading ? 'Signing In...' : 'Login to Watch Recordings →') +
-            '</button>' +
-            '<p class="rec-auth-hint">Teacher account? Sign in here with <strong>072 942 9295</strong> or <strong>071 342 9295</strong> and your Teacher Admin passcode, or switch to the <strong>Teacher Admin</strong> tab.</p>' +
-          '</form>'
-        );
+        if (recordingSession.studentResetMode) {
+          formHtml = (
+            '<form id="rec-student-reset-form" class="recording-form" novalidate>' +
+              '<p class="rec-form-note">Enter your registered mobile number and the one-time reset code issued by our Assistant (<strong>070 644 4353</strong>) to choose a new password.</p>' +
+              '<div class="form-row-2">' +
+                '<div class="form-field">' +
+                  '<label for="rec-reset-phone" class="form-label">Registered Phone Number</label>' +
+                  '<input id="rec-reset-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" autocomplete="tel" required />' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="rec-reset-code" class="form-label">One-Time Reset Code</label>' +
+                  '<input id="rec-reset-code" name="resetCode" type="text" class="form-input rec-code-input tabular" placeholder="XXXX-XXXX" autocomplete="one-time-code" required />' +
+                '</div>' +
+              '</div>' +
+              '<div class="form-field">' +
+                '<label for="rec-reset-new-password" class="form-label">New Password (min 6 characters)</label>' +
+                renderPasswordInput('rec-reset-new-password', 'newPassword', 'Choose a new password', 'new-password') +
+              '</div>' +
+              '<div class="form-field">' +
+                '<label for="rec-reset-confirm-password" class="form-label">Confirm New Password</label>' +
+                renderPasswordInput('rec-reset-confirm-password', 'confirmPassword', 'Re-enter new password', 'new-password') +
+              '</div>' +
+              '<button type="submit" class="btn btn-primary btn-full">' +
+                (recordingSession.loading ? 'Resetting Password...' : 'Reset Password &amp; Sign In →') +
+              '</button>' +
+              '<div class="rec-auth-footer-row">' +
+                '<button type="button" class="rec-text-link" data-rec-student-reset="close">← Back to Student Login</button>' +
+                '<a href="https://wa.me/94706444353?text=Hello%20ECON%20CAMPUS%2C%20please%20send%20me%20a%20password%20reset%20code%20for%20the%20RECORDING%20portal." target="_blank" rel="noopener noreferrer" class="rec-text-link is-accent">Request Code on WhatsApp ↗</a>' +
+              '</div>' +
+            '</form>'
+          );
+        } else {
+          formHtml = (
+            '<form id="rec-login-form" class="recording-form" novalidate>' +
+              '<div class="form-field">' +
+                '<label for="rec-login-phone" class="form-label">Phone Number</label>' +
+                '<input id="rec-login-phone" name="phone" type="tel" class="form-input tabular" placeholder="07X XXX XXXX" autocomplete="tel" required />' +
+              '</div>' +
+              '<div class="form-field">' +
+                '<label for="rec-login-password" class="form-label">Password</label>' +
+                renderPasswordInput('rec-login-password', 'password', 'Enter your password', 'current-password') +
+              '</div>' +
+              '<div class="rec-auth-footer-row">' +
+                '<button type="button" class="rec-text-link" data-rec-student-reset="open">Forgot Password?</button>' +
+                '<button type="button" class="rec-text-link is-muted" data-rec-auth-tab="register">New student? Register</button>' +
+              '</div>' +
+              '<button type="submit" class="btn btn-primary btn-full">' +
+                (recordingSession.loading ? 'Signing In...' : 'Login to Watch Recordings →') +
+              '</button>' +
+              '<p class="rec-auth-hint">Teacher account? Sign in here with <strong>072 942 9295</strong> or <strong>071 342 9295</strong> and your Teacher Admin passcode, or switch to the <strong>Teacher Admin</strong> tab.</p>' +
+            '</form>'
+          );
+        }
       } else if (authTab === 'register') {
         formHtml = (
           '<form id="rec-register-form" class="recording-form" novalidate>' +
@@ -1500,7 +1543,7 @@
         } else if (recordingSession.adminConfigured === false) {
           formHtml = (
             '<form id="rec-admin-claim-form" class="recording-form" novalidate>' +
-              '<p class="rec-form-note">First-run setup: create the Teacher Admin password to manage paid student accounts, unlock months, and publish class recordings.</p>' +
+              '<p class="rec-form-note">First-run setup: create the Teacher Admin password to manage paid student accounts, unlock months, and publish class recordings. A one-time Recovery Key will be shown after setup.</p>' +
               '<div class="form-field">' +
                 '<label for="rec-claim-password" class="form-label">Set Teacher Admin Password</label>' +
                 renderPasswordInput('rec-claim-password', 'password', 'Minimum 6 characters', 'new-password') +
@@ -1514,6 +1557,47 @@
               '</button>' +
             '</form>'
           );
+        } else if (recordingSession.adminResetMode) {
+          if (recordingSession.usingEnvPasscode) {
+            formHtml = (
+              '<div id="rec-admin-reset-env-notice" class="recording-form">' +
+                '<div class="rec-key-callout is-info">' +
+                  '<div class="rec-key-title">Passcode Managed via Server Secret (<code>ECON_ADMIN_PASSCODE</code>)</div>' +
+                  '<p class="rec-form-note">Your portal is using the <code>ECON_ADMIN_PASSCODE</code> environment variable, which always overrides database passcodes and cannot be overwritten from the browser.</p>' +
+                  '<p class="rec-form-note"><strong>To change or reset it:</strong><br />' +
+                    '• In AI Studio: open <strong>Settings → Secrets</strong> and update <code>ECON_ADMIN_PASSCODE</code>.<br />' +
+                    '• On Vercel: open <strong>Project Settings → Environment Variables</strong>, update <code>ECON_ADMIN_PASSCODE</code> (or delete it to switch to a stored passcode + Recovery Key), and redeploy.</p>' +
+                '</div>' +
+                '<div class="rec-auth-footer-row">' +
+                  '<button type="button" class="rec-text-link" data-rec-admin-reset="close">← Back to Teacher Admin Login</button>' +
+                '</div>' +
+              '</div>'
+            );
+          } else {
+            formHtml = (
+              '<form id="rec-admin-reset-form" class="recording-form" novalidate>' +
+                '<p class="rec-form-note">Enter the saved <strong>Teacher Recovery Key</strong> (shown when Teacher Admin was claimed) or your <code>ECON_ADMIN_RECOVERY_KEY</code> secret to set a new passcode.</p>' +
+                '<div class="form-field">' +
+                  '<label for="rec-admin-recovery-key" class="form-label">Teacher Recovery Key</label>' +
+                  '<input id="rec-admin-recovery-key" name="recoveryKey" type="text" class="form-input rec-code-input tabular" placeholder="ECON-XXXX-XXXX-XXXX" autocomplete="off" required />' +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="rec-admin-reset-new" class="form-label">New Teacher Admin Passcode</label>' +
+                  renderPasswordInput('rec-admin-reset-new', 'newPassword', 'Minimum 6 characters', 'new-password') +
+                '</div>' +
+                '<div class="form-field">' +
+                  '<label for="rec-admin-reset-confirm" class="form-label">Confirm New Passcode</label>' +
+                  renderPasswordInput('rec-admin-reset-confirm', 'confirmPassword', 'Re-enter new passcode', 'new-password') +
+                '</div>' +
+                '<button type="submit" class="btn btn-primary btn-full">' +
+                  (recordingSession.loading ? 'Resetting Passcode...' : 'Reset Teacher Passcode →') +
+                '</button>' +
+                '<div class="rec-auth-footer-row">' +
+                  '<button type="button" class="rec-text-link" data-rec-admin-reset="close">← Back to Teacher Admin Login</button>' +
+                '</div>' +
+              '</form>'
+            );
+          }
         } else {
           var adminHint = recordingSession.usingEnvPasscode
             ? 'Using the <code>ECON_ADMIN_PASSCODE</code> secret configured in Settings → Secrets. Enter that passcode below (or sign in on Student Login with teacher phone <strong>072 942 9295</strong> + that passcode).'
@@ -1524,6 +1608,9 @@
               '<div class="form-field">' +
                 '<label for="rec-admin-password" class="form-label">Teacher Admin Passcode</label>' +
                 renderPasswordInput('rec-admin-password', 'password', 'Enter Teacher Admin passcode', 'current-password') +
+              '</div>' +
+              '<div class="rec-auth-footer-row">' +
+                '<button type="button" class="rec-text-link" data-rec-admin-reset="open">Forgot Passcode?</button>' +
               '</div>' +
               '<button type="submit" class="btn btn-primary btn-full">' +
                 (recordingSession.loading ? 'Signing In...' : 'Login as Teacher Admin →') +
@@ -1603,6 +1690,45 @@
       alertBannerHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(recordingSession.error) + '</div>';
     } else if (recordingSession.successMsg) {
       alertBannerHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(recordingSession.successMsg) + '</div>';
+    }
+
+    if (isAdmin && recordingSession.issuedRecoveryKey) {
+      alertBannerHtml += (
+        '<div class="rec-key-callout is-recovery" role="status">' +
+          '<div class="rec-key-head">' +
+            '<div class="rec-key-title">Save Your Teacher Recovery Key (Shown Once)</div>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-dismiss-key="recovery">Dismiss</button>' +
+          '</div>' +
+          '<p class="rec-form-note">Keep this key in a safe place. If you forget your Teacher Admin passcode, enter it under <strong>Teacher Admin → Forgot Passcode?</strong></p>' +
+          '<div class="rec-key-code-row">' +
+            '<code class="rec-code-badge tabular">' + escapeHtml(recordingSession.issuedRecoveryKey) + '</code>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-copy-text="' + escapeHtml(recordingSession.issuedRecoveryKey) + '">Copy Key</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (isAdmin && recordingSession.issuedResetCode) {
+      var stuReset = recordingSession.issuedResetCode;
+      var waPhoneDigits = String(stuReset.phone || '').replace(/^0/, '94');
+      var waShareMsg = encodeURIComponent(
+        'ECON CAMPUS RECORDING Portal Reset Code for ' + stuReset.name + ' (' + stuReset.phone + '): ' +
+        stuReset.resetCode + ' (valid for ' + stuReset.expiresInMinutes + ' minutes). Use Forgot Password? on the Student Login screen.'
+      );
+      alertBannerHtml += (
+        '<div class="rec-key-callout is-student-code" role="status">' +
+          '<div class="rec-key-head">' +
+            '<div class="rec-key-title">One-Time Reset Code · ' + escapeHtml(stuReset.name) + ' (<span class="tabular">' + escapeHtml(stuReset.phone) + '</span>)</div>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-dismiss-key="student">Dismiss</button>' +
+          '</div>' +
+          '<p class="rec-form-note">Share this single-use code with the student. It expires in <strong>' + escapeHtml(stuReset.expiresInMinutes) + ' minutes</strong> and invalidates after 5 failed attempts.</p>' +
+          '<div class="rec-key-code-row">' +
+            '<code class="rec-code-badge tabular">' + escapeHtml(stuReset.resetCode) + '</code>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-copy-text="' + escapeHtml(stuReset.resetCode) + '">Copy Code</button>' +
+            (waPhoneDigits ? '<a href="https://wa.me/' + escapeHtml(waPhoneDigits) + '?text=' + waShareMsg + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Send via WhatsApp ↗</a>' : '') +
+          '</div>' +
+        '</div>'
+      );
     }
 
     // Active Video Player Stage
@@ -1765,30 +1891,69 @@
             var monthsText = stu.paidMonths && stu.paidMonths.length > 0
               ? stu.paidMonths.map(LOGIC.formatMonthLabel).join(', ')
               : 'No paid months yet';
+            var activeResetNote = stu.hasActiveResetCode ? ' · <span class="status-text is-amber">Reset Code Active</span>' : '';
             return (
               '<div class="list-row">' +
                 '<div class="list-row-left">' +
                   '<div>' +
                     '<div class="list-row-title">' + escapeHtml(stu.name) + ' · <span class="tabular">' + escapeHtml(stu.phone) + '</span></div>' +
-                    '<div class="list-row-meta">Batch ' + escapeHtml(stu.batch) + ' · ' + escapeHtml(monthsText) + '</div>' +
+                    '<div class="list-row-meta">Batch ' + escapeHtml(stu.batch) + ' · ' + escapeHtml(monthsText) + activeResetNote + '</div>' +
                   '</div>' +
                 '</div>' +
-                '<button type="button" class="btn btn-secondary btn-sm" data-admin-fill-student="' + escapeHtml(stu.phone) + '">Edit</button>' +
+                '<div class="list-row-actions">' +
+                  '<button type="button" class="btn btn-secondary btn-sm" data-admin-reset-code="' + escapeHtml(stu.phone) + '">Reset Code</button>' +
+                  '<button type="button" class="btn btn-secondary btn-sm" data-admin-fill-student="' + escapeHtml(stu.phone) + '">Edit</button>' +
+                '</div>' +
               '</div>'
             );
           }).join('') + '</div>';
+
+      var teacherSecurityHtml = recordingSession.usingEnvPasscode
+        ? (
+            '<div class="card admin-security-card">' +
+              '<div class="card-header"><div><h4 class="card-title">Teacher Passcode &amp; Recovery</h4><p class="card-subtitle">Managed by the <code>ECON_ADMIN_PASSCODE</code> server environment variable.</p></div></div>' +
+              '<p class="rec-form-note">To update your Teacher Admin passcode, change <code>ECON_ADMIN_PASSCODE</code> in <strong>AI Studio Settings → Secrets</strong> or <strong>Vercel Environment Variables</strong>. Removing <code>ECON_ADMIN_PASSCODE</code> switches back to stored passcodes with a Recovery Key.</p>' +
+            '</div>'
+          )
+        : (
+            '<div class="card admin-security-card">' +
+              '<div class="card-header">' +
+                '<div><h4 class="card-title">Teacher Passcode &amp; Recovery Key</h4><p class="card-subtitle">Update your Teacher Admin passcode or generate a new single-view Recovery Key.</p></div>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-admin-regen-recovery="1">Generate New Recovery Key</button>' +
+              '</div>' +
+              '<form id="admin-change-passcode-form" class="recording-form" novalidate>' +
+                '<div class="form-row-3">' +
+                  '<div class="form-field">' +
+                    '<label for="adm-sec-current" class="form-label">Current Passcode</label>' +
+                    renderPasswordInput('adm-sec-current', 'currentPassword', 'Current passcode', 'current-password') +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-sec-new" class="form-label">New Passcode</label>' +
+                    renderPasswordInput('adm-sec-new', 'newPassword', 'Minimum 6 characters', 'new-password') +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="adm-sec-confirm" class="form-label">Confirm New Passcode</label>' +
+                    renderPasswordInput('adm-sec-confirm', 'confirmPassword', 'Re-enter passcode', 'new-password') +
+                  '</div>' +
+                '</div>' +
+                '<div class="admin-security-actions">' +
+                  '<button type="submit" class="btn btn-primary btn-sm">Update Teacher Passcode</button>' +
+                '</div>' +
+              '</form>' +
+            '</div>'
+          );
 
       adminPanelHtml = (
         '<section class="admin-panel-section" aria-label="Teacher Admin Recording and Student Manager">' +
           '<div class="section-header-bar">' +
             '<div>' +
               '<h3 class="section-heading">Teacher Admin Controls</h3>' +
-              '<p class="section-subheading">Manage student phone logins, unlock paid months, and upload month-wise class recording links.</p>' +
+              '<p class="section-subheading">Manage student phone logins, issue reset codes, unlock paid months, and upload month-wise class recording links.</p>' +
             '</div>' +
           '</div>' +
           '<div class="admin-split-grid">' +
             '<div class="card">' +
-              '<div class="card-header"><div><h4 class="card-title">Student Paid Month Access</h4><p class="card-subtitle">Create or update a student phone login and assign paid months.</p></div></div>' +
+              '<div class="card-header"><div><h4 class="card-title">Student Paid Month Access</h4><p class="card-subtitle">Create or update a student phone login, issue password reset codes, and assign paid months.</p></div></div>' +
               '<form id="admin-student-form" class="recording-form" novalidate>' +
                 '<div class="form-row-2">' +
                   '<div class="form-field">' +
@@ -1870,6 +2035,7 @@
               '</form>' +
             '</div>' +
           '</div>' +
+          teacherSecurityHtml +
         '</section>'
       );
     }
@@ -2171,12 +2337,64 @@
       var recAuthTabBtn = event.target.closest('[data-rec-auth-tab]');
       if (recAuthTabBtn) {
         recordingSession.authTab = recAuthTabBtn.getAttribute('data-rec-auth-tab');
+        recordingSession.studentResetMode = false;
+        recordingSession.adminResetMode = false;
         recordingSession.error = '';
         recordingSession.successMsg = '';
         if (recordingSession.authTab === 'admin') {
           fetchRecordingStatus();
         }
         render();
+        return;
+      }
+
+      var studentResetToggle = event.target.closest('[data-rec-student-reset]');
+      if (studentResetToggle) {
+        recordingSession.authTab = 'login';
+        recordingSession.studentResetMode = studentResetToggle.getAttribute('data-rec-student-reset') === 'open';
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        render();
+        return;
+      }
+
+      var adminResetToggle = event.target.closest('[data-rec-admin-reset]');
+      if (adminResetToggle) {
+        recordingSession.authTab = 'admin';
+        recordingSession.adminResetMode = adminResetToggle.getAttribute('data-rec-admin-reset') === 'open';
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        if (recordingSession.adminResetMode) {
+          fetchRecordingStatus();
+        }
+        render();
+        return;
+      }
+
+      var dismissKeyBtn = event.target.closest('[data-dismiss-key]');
+      if (dismissKeyBtn) {
+        var whichKey = dismissKeyBtn.getAttribute('data-dismiss-key');
+        if (whichKey === 'recovery') {
+          recordingSession.issuedRecoveryKey = null;
+        } else if (whichKey === 'student') {
+          recordingSession.issuedResetCode = null;
+        }
+        render();
+        return;
+      }
+
+      var copyTextBtn = event.target.closest('[data-copy-text]');
+      if (copyTextBtn) {
+        var textToCopy = copyTextBtn.getAttribute('data-copy-text') || '';
+        if (textToCopy && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(textToCopy).then(function () {
+            var prevLabel = copyTextBtn.textContent;
+            copyTextBtn.textContent = 'Copied!';
+            setTimeout(function () {
+              if (copyTextBtn.isConnected) copyTextBtn.textContent = prevLabel;
+            }, 1800);
+          }).catch(function () {});
+        }
         return;
       }
 
@@ -2226,12 +2444,57 @@
         recordingSession.recordings = [];
         recordingSession.students = [];
         recordingSession.activeRecordingId = null;
+        recordingSession.issuedResetCode = null;
+        recordingSession.issuedRecoveryKey = null;
+        recordingSession.studentResetMode = false;
+        recordingSession.adminResetMode = false;
         recordingSession.authTab = 'login';
         recordingSession.selectedMonth = 'all';
         recordingSession.selectedBatch = 'all';
         recordingSession.error = '';
         recordingSession.successMsg = 'You have been signed out.';
         render();
+        return;
+      }
+
+      var resetCodeBtn = event.target.closest('[data-admin-reset-code]');
+      if (resetCodeBtn) {
+        var studentPhone = resetCodeBtn.getAttribute('data-admin-reset-code');
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        apiFetch('/api/admin/students/reset-code', {
+          method: 'POST',
+          body: JSON.stringify({ phone: studentPhone })
+        })
+          .then(function (data) {
+            recordingSession.issuedResetCode = data;
+            recordingSession.successMsg = 'Generated one-time reset code for ' + data.name + ' (' + data.phone + ').';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not issue reset code.';
+            render();
+          });
+        return;
+      }
+
+      if (event.target.closest('[data-admin-regen-recovery]')) {
+        recordingSession.error = '';
+        recordingSession.successMsg = '';
+        apiFetch('/api/admin/recovery-key', {
+          method: 'POST',
+          body: JSON.stringify({})
+        })
+          .then(function (data) {
+            recordingSession.issuedRecoveryKey = data.recoveryKey || null;
+            recordingSession.hasRecoveryKey = true;
+            recordingSession.successMsg = 'New Teacher Recovery Key generated. Save it securely below.';
+            render();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not generate recovery key.';
+            render();
+          });
         return;
       }
 
@@ -2271,7 +2534,7 @@
       }
     });
 
-    // Main content form submissions for RECORDING login, registration, and admin tools
+    // Main content form submissions for RECORDING login, registration, resets, and admin tools
     document.getElementById('main-content').addEventListener('submit', function (event) {
       var form = event.target;
       if (!form || !form.id) return;
@@ -2300,6 +2563,40 @@
           .catch(function (err) {
             recordingSession.loading = false;
             recordingSession.error = err ? err.message : 'Login failed.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'rec-student-reset-form') {
+        var stuNewPass = String(formData.get('newPassword') || '');
+        var stuConfirmPass = String(formData.get('confirmPassword') || '');
+        if (stuNewPass !== stuConfirmPass) {
+          recordingSession.error = 'New passwords do not match.';
+          render();
+          return;
+        }
+        recordingSession.loading = true;
+        render();
+        apiFetch('/api/recordings/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone: String(formData.get('phone') || ''),
+            resetCode: String(formData.get('resetCode') || ''),
+            newPassword: stuNewPass
+          })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.studentResetMode = false;
+            recordingSession.loading = false;
+            recordingSession.successMsg = 'Password updated! Welcome back to RECORDING.';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.loading = false;
+            recordingSession.error = err ? err.message : 'Could not reset password.';
             render();
           });
         return;
@@ -2350,8 +2647,10 @@
             recordingSession.token = data.token;
             recordingSession.user = data.user;
             recordingSession.adminConfigured = true;
+            recordingSession.hasRecoveryKey = true;
+            recordingSession.issuedRecoveryKey = data.recoveryKey || null;
             recordingSession.loading = false;
-            recordingSession.successMsg = 'Teacher Admin passcode claimed.';
+            recordingSession.successMsg = 'Teacher Admin passcode claimed. Save your Recovery Key below.';
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2379,6 +2678,74 @@
           .catch(function (err) {
             recordingSession.loading = false;
             recordingSession.error = err ? err.message : 'Teacher Admin login failed.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'rec-admin-reset-form') {
+        var admNewPass = String(formData.get('newPassword') || '');
+        var admConfirmPass = String(formData.get('confirmPassword') || '');
+        if (admNewPass !== admConfirmPass) {
+          recordingSession.error = 'New passcodes do not match.';
+          render();
+          return;
+        }
+        recordingSession.loading = true;
+        render();
+        apiFetch('/api/admin/reset-passcode', {
+          method: 'POST',
+          body: JSON.stringify({
+            recoveryKey: String(formData.get('recoveryKey') || ''),
+            newPassword: admNewPass
+          })
+        })
+          .then(function (data) {
+            recordingSession.token = data.token;
+            recordingSession.user = data.user;
+            recordingSession.adminResetMode = false;
+            recordingSession.adminConfigured = true;
+            recordingSession.hasRecoveryKey = true;
+            recordingSession.issuedRecoveryKey = data.recoveryKey || null;
+            recordingSession.loading = false;
+            recordingSession.successMsg = 'Teacher Admin passcode updated! Save your rotated Recovery Key below.';
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            recordingSession.loading = false;
+            recordingSession.error = err ? err.message : 'Could not reset Teacher Admin passcode.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'admin-change-passcode-form') {
+        var curAdmPass = String(formData.get('currentPassword') || '');
+        var nextAdmPass = String(formData.get('newPassword') || '');
+        var nextAdmConfirm = String(formData.get('confirmPassword') || '');
+        if (nextAdmPass !== nextAdmConfirm) {
+          recordingSession.error = 'New passcodes do not match.';
+          render();
+          return;
+        }
+        apiFetch('/api/admin/change-passcode', {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword: curAdmPass,
+            newPassword: nextAdmPass
+          })
+        })
+          .then(function (data) {
+            recordingSession.successMsg = 'Teacher Admin passcode updated successfully.';
+            if (data && data.recoveryKey) {
+              recordingSession.issuedRecoveryKey = data.recoveryKey;
+              recordingSession.hasRecoveryKey = true;
+            }
+            form.reset();
+            render();
+          })
+          .catch(function (err) {
+            recordingSession.error = err ? err.message : 'Could not update passcode.';
             render();
           });
         return;

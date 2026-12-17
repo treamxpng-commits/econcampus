@@ -265,3 +265,272 @@ test('Vercel without KV storage allows ECON_ADMIN_PASSCODE login and returns 503
   }
 });
 
+test('student forgot password reset code lifecycle: issuance, attempt lockout, single-use redemption, and teacher phone block', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-stu-reset-'));
+  const prevEnv = process.env.ECON_ADMIN_PASSCODE;
+  process.env.ECON_ADMIN_PASSCODE = 'AdminPass2026!';
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // Register student
+    const regRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Sithum Jayawardena', phone: '0775551234', batch: '2027', password: 'OldPassword1!' }
+    });
+    assert.equal(regRes.status, 201);
+
+    // Unauthenticated user cannot issue reset code
+    const unauthIssue = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/reset-code',
+      body: { phone: '0775551234' }
+    });
+    assert.equal(unauthIssue.status, 401);
+
+    // Student cannot issue reset code
+    const stuIssue = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/reset-code',
+      headers: { authorization: `Bearer ${regRes.body.token}` },
+      body: { phone: '0775551234' }
+    });
+    assert.equal(stuIssue.status, 403);
+
+    // Admin logs in and issues reset code
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'AdminPass2026!' }
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.body.token;
+
+    const codeRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/reset-code',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { phone: '0775551234' }
+    });
+    assert.equal(codeRes.status, 200);
+    assert.ok(codeRes.body.resetCode);
+    assert.equal(codeRes.body.expiresInMinutes, 15);
+
+    // Official teacher phone blocked from student reset
+    const teacherBlocked = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/reset-password',
+      body: { phone: '0729429295', resetCode: codeRes.body.resetCode, newPassword: 'NewPassword2!' }
+    });
+    assert.equal(teacherBlocked.status, 403);
+
+    // Missing phone returns generic 401
+    const missingPhone = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/reset-password',
+      body: { phone: '0770000000', resetCode: 'ABCD-EFGH', newPassword: 'NewPassword2!' }
+    });
+    assert.equal(missingPhone.status, 401);
+
+    // 5 failed attempts cancel the reset code
+    for (let i = 0; i < 5; i++) {
+      const badTry = await invokeApi(handler, {
+        method: 'POST',
+        url: '/api/recordings/reset-password',
+        body: { phone: '0775551234', resetCode: 'WRONG-CODE', newPassword: 'NewPassword2!' }
+      });
+      assert.equal(badTry.status, 401);
+    }
+
+    // Even the real previous code is now rejected because 5 failed attempts cancelled it
+    const cancelledTry = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/reset-password',
+      body: { phone: '0775551234', resetCode: codeRes.body.resetCode, newPassword: 'NewPassword2!' }
+    });
+    assert.equal(cancelledTry.status, 401);
+
+    // Issue fresh reset code and verify formatted or lowercase without hyphen works
+    const codeRes2 = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/reset-code',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { phone: '+94775551234' }
+    });
+    assert.equal(codeRes2.status, 200);
+    const compactLower = codeRes2.body.resetCode.replace('-', '').toLowerCase();
+
+    const resetOk = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/reset-password',
+      body: { phone: '077 555 1234', resetCode: compactLower, newPassword: 'BrandNewPass9!' }
+    });
+    assert.equal(resetOk.status, 200);
+    assert.ok(resetOk.body.token);
+    assert.equal(resetOk.body.user.phone, '0775551234');
+
+    // Code cannot be reused
+    const reuseRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/reset-password',
+      body: { phone: '0775551234', resetCode: codeRes2.body.resetCode, newPassword: 'AnotherPass9!' }
+    });
+    assert.equal(reuseRes.status, 401);
+
+    // Old password fails, new password succeeds
+    const oldLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/login',
+      body: { phone: '0775551234', password: 'OldPassword1!' }
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/login',
+      body: { phone: '0775551234', password: 'BrandNewPass9!' }
+    });
+    assert.equal(newLogin.status, 200);
+
+    // Verify stored DB never contains plaintext reset code
+    const savedDb = JSON.parse(fs.readFileSync(path.join(tmpDir, 'server-data', 'recordings-db.json'), 'utf8'));
+    const rawDbStr = JSON.stringify(savedDb);
+    assert.equal(rawDbStr.includes(codeRes2.body.resetCode), false);
+    assert.equal(savedDb.students[0].resetCodeHash, null);
+  } finally {
+    if (prevEnv !== undefined) process.env.ECON_ADMIN_PASSCODE = prevEnv; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('teacher admin claim recovery key, forgot passcode reset + key rotation, lockout, change-passcode, and env guard', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-adm-reset-'));
+  const prevEnvPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevEnvRec = process.env.ECON_ADMIN_RECOVERY_KEY;
+  delete process.env.ECON_ADMIN_PASSCODE;
+  delete process.env.ECON_ADMIN_RECOVERY_KEY;
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // First-run claim generates a recovery key
+    const claimRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/claim',
+      body: { password: 'InitialAdmin1!' }
+    });
+    assert.equal(claimRes.status, 201);
+    assert.match(claimRes.body.recoveryKey, /^ECON-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    const recoveryKey1 = claimRes.body.recoveryKey;
+
+    // Signed-in teacher can change passcode using currentPassword
+    const badChange = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/change-passcode',
+      headers: { authorization: `Bearer ${claimRes.body.token}` },
+      body: { currentPassword: 'WrongCurrent', newPassword: 'ChangedAdmin2!' }
+    });
+    assert.equal(badChange.status, 401);
+
+    const goodChange = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/change-passcode',
+      headers: { authorization: `Bearer ${claimRes.body.token}` },
+      body: { currentPassword: 'InitialAdmin1!', newPassword: 'ChangedAdmin2!' }
+    });
+    assert.equal(goodChange.status, 200);
+    assert.equal(goodChange.body.updated, true);
+
+    // Teacher can also regenerate recovery key while logged in
+    const regenRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/recovery-key',
+      headers: { authorization: `Bearer ${claimRes.body.token}` },
+      body: {}
+    });
+    assert.equal(regenRes.status, 200);
+    const recoveryKey2 = regenRes.body.recoveryKey;
+    assert.notEqual(recoveryKey2, recoveryKey1);
+
+    // Old recoveryKey1 should fail; new recoveryKey2 succeeds and rotates to recoveryKey3
+    const oldKeyTry = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/reset-passcode',
+      body: { recoveryKey: recoveryKey1, newPassword: 'RecoveredAdmin3!' }
+    });
+    assert.equal(oldKeyTry.status, 401);
+
+    const resetOk = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/reset-passcode',
+      body: { recoveryKey: recoveryKey2.toLowerCase().replaceAll('-', ''), newPassword: 'RecoveredAdmin3!' }
+    });
+    assert.equal(resetOk.status, 200);
+    assert.ok(resetOk.body.token);
+    assert.ok(resetOk.body.recoveryKey);
+    assert.notEqual(resetOk.body.recoveryKey, recoveryKey2);
+
+    // New passcode works
+    const loginNew = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'RecoveredAdmin3!' }
+    });
+    assert.equal(loginNew.status, 200);
+
+    // 5 failed recovery attempts trigger 429 lockout
+    for (let i = 0; i < 4; i++) {
+      const failRes = await invokeApi(handler, {
+        method: 'POST',
+        url: '/api/admin/reset-passcode',
+        body: { recoveryKey: 'ECON-BAD0-BAD0-BAD0', newPassword: 'HackPassword1!' }
+      });
+      assert.equal(failRes.status, 401);
+    }
+    const lockRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/reset-passcode',
+      body: { recoveryKey: 'ECON-BAD0-BAD0-BAD0', newPassword: 'HackPassword1!' }
+    });
+    assert.equal(lockRes.status, 429);
+
+    // Blocked while locked out even with valid key
+    const blockedWhileLocked = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/reset-passcode',
+      body: { recoveryKey: resetOk.body.recoveryKey, newPassword: 'RecoveredAdmin4!' }
+    });
+    assert.equal(blockedWhileLocked.status, 429);
+
+    // Env recovery key works when not locked out (simulate fresh DB without stored recovery)
+    const tmpDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-adm-envrec-'));
+    try {
+      process.env.ECON_ADMIN_RECOVERY_KEY = 'MasterTeacherEnvKey2026';
+      const handler2 = createRecordingsService(tmpDir2);
+      const envReset = await invokeApi(handler2, {
+        method: 'POST',
+        url: '/api/admin/reset-passcode',
+        body: { recoveryKey: 'MasterTeacherEnvKey2026', newPassword: 'ViaEnvRecovery1!' }
+      });
+      assert.equal(envReset.status, 200);
+
+      // When ECON_ADMIN_PASSCODE is active, reset-passcode & change-passcode return 409
+      process.env.ECON_ADMIN_PASSCODE = 'FixedEnvSecret!';
+      const guardReset = await invokeApi(handler2, {
+        method: 'POST',
+        url: '/api/admin/reset-passcode',
+        body: { recoveryKey: 'MasterTeacherEnvKey2026', newPassword: 'ShouldNotWork1!' }
+      });
+      assert.equal(guardReset.status, 409);
+    } finally {
+      fs.rmSync(tmpDir2, { recursive: true, force: true });
+    }
+  } finally {
+    if (prevEnvPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevEnvPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    if (prevEnvRec !== undefined) process.env.ECON_ADMIN_RECOVERY_KEY = prevEnvRec; else delete process.env.ECON_ADMIN_RECOVERY_KEY;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+

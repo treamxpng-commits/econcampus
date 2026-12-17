@@ -3447,6 +3447,124 @@ html.dark .faq-index {
   color: var(--text-muted);
 }
 
+.rec-auth-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rec-text-link {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+
+.rec-text-link:hover {
+  color: var(--accent-bright);
+  text-decoration: underline;
+}
+
+.rec-text-link.is-muted {
+  color: var(--text-secondary);
+}
+
+.rec-text-link.is-accent {
+  color: var(--emerald);
+}
+
+.rec-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.rec-key-callout {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rec-key-callout.is-recovery {
+  border-color: var(--amber-border, rgba(217, 119, 6, 0.35));
+  background-color: var(--amber-soft, rgba(245, 158, 11, 0.08));
+}
+
+.rec-key-callout.is-student-code {
+  border-color: var(--emerald-border);
+  background-color: var(--emerald-soft);
+}
+
+.rec-key-callout.is-info {
+  border-color: var(--border-strong);
+  background-color: var(--bg-subtle);
+}
+
+.rec-key-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rec-key-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.rec-key-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.rec-code-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-security-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-security-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
 .rec-alert {
   padding: 11px 14px;
   border-radius: var(--radius-sm);
@@ -4194,7 +4312,8 @@ html.dark .faq-index {
   .recording-auth-grid,
   .recording-grid,
   .admin-split-grid,
-  .form-row-2 {
+  .form-row-2,
+  .form-row-3 {
     grid-template-columns: 1fr;
   }
 }

@@ -17,8 +17,12 @@ function getSessionSecret() {
 }
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const RESET_CODE_TTL_MS = 15 * 60 * 1000;
+const MAX_RESET_ATTEMPTS = 5;
+const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000;
 const VALID_BATCHES = new Set(['2028', '2027', '7teen']);
 const TEACHER_ADMIN_PHONES = new Set(['0729429295', '0713429295', '0706444353']);
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const DEFAULT_RECORDINGS = [
   {
@@ -152,6 +156,34 @@ function constantTimeStringDigestEqual(a, b) {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+function randomCodeChars(length) {
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+export function generateResetCode() {
+  const raw = randomCodeChars(8);
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+}
+
+export function normalizeResetCode(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+export function generateRecoveryKey() {
+  return `ECON-${randomCodeChars(4)}-${randomCodeChars(4)}-${randomCodeChars(4)}`;
+}
+
+export function normalizeRecoveryKey(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\s-]+/g, '').toUpperCase();
+}
+
 export function signSessionToken(payload) {
   const body = {
     sub: payload.sub,
@@ -212,7 +244,7 @@ function normalizeLoadedDb(parsed) {
 function getKvRestConfig() {
   const url = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
   const token = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  if (url && token) {
+  if (url && token && /^https?:\/\//i.test(url)) {
     return { url, token };
   }
   return null;
@@ -224,14 +256,19 @@ export function createRecordingsService(baseDir, options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
 
   async function runKvCommand(kvConfig, commandParts) {
-    const response = await fetchImpl(kvConfig.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${kvConfig.token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(commandParts)
-    });
+    let response;
+    try {
+      response = await fetchImpl(kvConfig.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${kvConfig.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(commandParts)
+      });
+    } catch (_err) {
+      throw Object.assign(new Error('Could not reach cloud storage. Check UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN.'), { statusCode: 503 });
+    }
     if (!response.ok) {
       throw Object.assign(new Error(`Cloud storage request failed (${response.status}).`), { statusCode: 503 });
     }
@@ -316,6 +353,12 @@ export function createRecordingsService(baseDir, options = {}) {
   function getEnvAdminPasscode() {
     return typeof process.env.ECON_ADMIN_PASSCODE === 'string'
       ? process.env.ECON_ADMIN_PASSCODE.trim()
+      : '';
+  }
+
+  function getEnvAdminRecoveryKey() {
+    return typeof process.env.ECON_ADMIN_RECOVERY_KEY === 'string'
+      ? process.env.ECON_ADMIN_RECOVERY_KEY.trim()
       : '';
   }
 
@@ -431,12 +474,20 @@ export function createRecordingsService(baseDir, options = {}) {
   }
 
   function sanitizeStudent(student) {
+    const hasActiveResetCode = Boolean(
+      student.resetCodeHash &&
+      student.resetCodeSalt &&
+      typeof student.resetCodeExpiresAt === 'number' &&
+      student.resetCodeExpiresAt > Date.now()
+    );
     return {
       phone: student.phone,
       name: student.name,
       batch: student.batch,
       paidMonths: Array.isArray(student.paidMonths) ? student.paidMonths : [],
-      createdAt: student.createdAt
+      createdAt: student.createdAt,
+      hasActiveResetCode,
+      resetCodeExpiresAt: hasActiveResetCode ? new Date(student.resetCodeExpiresAt).toISOString() : null
     };
   }
 
@@ -488,16 +539,25 @@ export function createRecordingsService(baseDir, options = {}) {
         : Promise.resolve({});
       bodyPromise.catch(() => {});
 
-      const db = await ensureDbLoaded();
-
       if (req.method === 'GET' && urlPath === '/api/recordings/status') {
+        let loadedDb = createInitialDb();
+        let storageError = false;
+        try {
+          loadedDb = await ensureDbLoaded();
+        } catch (_err) {
+          storageError = true;
+        }
         sendJson(res, 200, {
-          adminConfigured: isAdminConfigured(db),
+          adminConfigured: isAdminConfigured(loadedDb),
           usingEnvPasscode: Boolean(getEnvAdminPasscode()),
-          storageMode: getStorageMode()
+          hasRecoveryKey: Boolean((loadedDb.adminAuth && loadedDb.adminAuth.recoveryHash) || getEnvAdminRecoveryKey()),
+          storageMode: getStorageMode(),
+          ...(storageError ? { storageError: true } : {})
         });
         return;
       }
+
+      const db = await ensureDbLoaded();
 
       if (req.method === 'POST' && urlPath === '/api/recordings/register') {
         const body = await bodyPromise;
@@ -598,6 +658,79 @@ export function createRecordingsService(baseDir, options = {}) {
         return;
       }
 
+      if (req.method === 'POST' && urlPath === '/api/recordings/reset-password') {
+        const body = await bodyPromise;
+        const phone = normalizePhoneNumber(body.phone);
+        const resetCode = normalizeResetCode(body.resetCode);
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+        if (!phone) {
+          sendJson(res, 400, { error: 'Enter a valid registered mobile phone number.' });
+          return;
+        }
+        if (!resetCode) {
+          sendJson(res, 400, { error: 'Enter the one-time reset code issued by your teacher or assistant.' });
+          return;
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          sendJson(res, 400, { error: 'New password must be between 6 and 128 characters.' });
+          return;
+        }
+        if (TEACHER_ADMIN_PHONES.has(phone)) {
+          sendJson(res, 403, { error: 'Official teacher accounts must use Teacher Passcode Recovery on the Teacher Admin tab.' });
+          return;
+        }
+
+        const student = db.students.find((s) => s.phone === phone);
+        if (!student || !student.resetCodeSalt || !student.resetCodeHash || typeof student.resetCodeExpiresAt !== 'number') {
+          sendJson(res, 401, { error: 'Invalid or expired reset code.' });
+          return;
+        }
+
+        if (student.resetCodeExpiresAt <= Date.now()) {
+          student.resetCodeSalt = null;
+          student.resetCodeHash = null;
+          student.resetCodeExpiresAt = null;
+          student.resetAttempts = 0;
+          await writeDb(db);
+          sendJson(res, 401, { error: 'Invalid or expired reset code.' });
+          return;
+        }
+
+        if (!verifyPassword(resetCode, student.resetCodeSalt, student.resetCodeHash)) {
+          student.resetAttempts = (Number(student.resetAttempts) || 0) + 1;
+          if (student.resetAttempts >= MAX_RESET_ATTEMPTS) {
+            student.resetCodeSalt = null;
+            student.resetCodeHash = null;
+            student.resetCodeExpiresAt = null;
+            student.resetAttempts = 0;
+            await writeDb(db);
+            sendJson(res, 401, { error: 'Too many failed attempts. That reset code has been cancelled—request a new code from WhatsApp 070 644 4353.' });
+            return;
+          }
+          await writeDb(db);
+          sendJson(res, 401, { error: 'Invalid or expired reset code.' });
+          return;
+        }
+
+        const nextCreds = hashPassword(newPassword);
+        student.passwordSalt = nextCreds.salt;
+        student.passwordHash = nextCreds.hash;
+        student.resetCodeSalt = null;
+        student.resetCodeHash = null;
+        student.resetCodeExpiresAt = null;
+        student.resetAttempts = 0;
+        student.passwordUpdatedAt = new Date().toISOString();
+        await writeDb(db);
+
+        const token = signSessionToken({ sub: student.phone, role: 'student' });
+        sendJson(res, 200, {
+          token,
+          user: sanitizeStudent(student)
+        });
+        return;
+      }
+
       if (req.method === 'POST' && urlPath === '/api/admin/claim') {
         if (getEnvAdminPasscode() || (db.adminAuth && db.adminAuth.hash)) {
           sendJson(res, 409, { error: 'Teacher Admin passcode is already configured.' });
@@ -611,9 +744,15 @@ export function createRecordingsService(baseDir, options = {}) {
         }
 
         const { salt, hash } = hashPassword(password);
+        const recoveryKey = generateRecoveryKey();
+        const recoveryCreds = hashPassword(normalizeRecoveryKey(recoveryKey));
         db.adminAuth = {
           salt,
           hash,
+          recoverySalt: recoveryCreds.salt,
+          recoveryHash: recoveryCreds.hash,
+          recoveryAttempts: 0,
+          recoveryLockedUntil: null,
           claimedAt: new Date().toISOString()
         };
         await writeDb(db);
@@ -621,7 +760,8 @@ export function createRecordingsService(baseDir, options = {}) {
         const token = signSessionToken({ sub: 'admin', role: 'admin' });
         sendJson(res, 201, {
           token,
-          user: { role: 'admin', name: 'Teacher Admin' }
+          user: { role: 'admin', name: 'Teacher Admin' },
+          recoveryKey
         });
         return;
       }
@@ -648,6 +788,187 @@ export function createRecordingsService(baseDir, options = {}) {
           token,
           user: { role: 'admin', name: 'Teacher Admin' }
         });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/reset-passcode') {
+        if (getEnvAdminPasscode()) {
+          sendJson(res, 409, {
+            error: 'ECON_ADMIN_PASSCODE is active in your server environment. Update or remove ECON_ADMIN_PASSCODE in AI Studio Settings → Secrets or Vercel Environment Variables.'
+          });
+          return;
+        }
+
+        const body = await bodyPromise;
+        const recoveryKeyRaw = typeof body.recoveryKey === 'string' ? body.recoveryKey : '';
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        if (!recoveryKeyRaw.trim()) {
+          sendJson(res, 400, { error: 'Enter your Teacher Recovery Key.' });
+          return;
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          sendJson(res, 400, { error: 'New Teacher Admin passcode must be 6 to 128 characters.' });
+          return;
+        }
+
+        const envRecoveryKey = getEnvAdminRecoveryKey();
+        const hasStoredRecovery = Boolean(db.adminAuth && db.adminAuth.recoverySalt && db.adminAuth.recoveryHash);
+        if (!envRecoveryKey && !hasStoredRecovery) {
+          sendJson(res, 409, {
+            error: 'No stored Teacher Recovery Key exists for this account. Set ECON_ADMIN_PASSCODE or ECON_ADMIN_RECOVERY_KEY in your environment variables to regain access.'
+          });
+          return;
+        }
+
+        if (db.adminAuth && typeof db.adminAuth.recoveryLockedUntil === 'number' && db.adminAuth.recoveryLockedUntil > Date.now()) {
+          sendJson(res, 429, { error: 'Too many failed recovery attempts. Please wait 15 minutes before trying again.' });
+          return;
+        }
+
+        let matched = false;
+        if (envRecoveryKey && constantTimeStringDigestEqual(recoveryKeyRaw.trim(), envRecoveryKey)) {
+          matched = true;
+        } else if (hasStoredRecovery) {
+          const normalizedKey = normalizeRecoveryKey(recoveryKeyRaw);
+          if (normalizedKey && verifyPassword(normalizedKey, db.adminAuth.recoverySalt, db.adminAuth.recoveryHash)) {
+            matched = true;
+          }
+        }
+
+        if (!matched) {
+          if (db.adminAuth) {
+            db.adminAuth.recoveryAttempts = (Number(db.adminAuth.recoveryAttempts) || 0) + 1;
+            if (db.adminAuth.recoveryAttempts >= MAX_RESET_ATTEMPTS) {
+              db.adminAuth.recoveryLockedUntil = Date.now() + RECOVERY_LOCKOUT_MS;
+              db.adminAuth.recoveryAttempts = 0;
+              await writeDb(db);
+              sendJson(res, 429, { error: 'Too many failed recovery attempts. Teacher recovery is locked for 15 minutes.' });
+              return;
+            }
+            await writeDb(db);
+          }
+          sendJson(res, 401, { error: 'Invalid Teacher Recovery Key.' });
+          return;
+        }
+
+        const nextPass = hashPassword(newPassword);
+        const nextRecoveryKey = generateRecoveryKey();
+        const nextRecovery = hashPassword(normalizeRecoveryKey(nextRecoveryKey));
+        db.adminAuth = {
+          salt: nextPass.salt,
+          hash: nextPass.hash,
+          recoverySalt: nextRecovery.salt,
+          recoveryHash: nextRecovery.hash,
+          recoveryAttempts: 0,
+          recoveryLockedUntil: null,
+          claimedAt: (db.adminAuth && db.adminAuth.claimedAt) || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        await writeDb(db);
+
+        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        sendJson(res, 200, {
+          token,
+          user: { role: 'admin', name: 'Teacher Admin' },
+          recoveryKey: nextRecoveryKey
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/change-passcode') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        if (getEnvAdminPasscode()) {
+          sendJson(res, 409, {
+            error: 'ECON_ADMIN_PASSCODE is active in your server environment. Change it in AI Studio Settings → Secrets or Vercel Environment Variables.'
+          });
+          return;
+        }
+
+        const body = await bodyPromise;
+        const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        if (!currentPassword) {
+          sendJson(res, 400, { error: 'Enter your current Teacher Admin passcode.' });
+          return;
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          sendJson(res, 400, { error: 'New Teacher Admin passcode must be 6 to 128 characters.' });
+          return;
+        }
+        if (!verifyAdminPasscode(db, currentPassword)) {
+          sendJson(res, 401, { error: 'Current Teacher Admin passcode is incorrect.' });
+          return;
+        }
+
+        const nextPass = hashPassword(newPassword);
+        let generatedRecoveryKey = null;
+        let recoverySalt = db.adminAuth && db.adminAuth.recoverySalt ? db.adminAuth.recoverySalt : null;
+        let recoveryHash = db.adminAuth && db.adminAuth.recoveryHash ? db.adminAuth.recoveryHash : null;
+        if (!recoverySalt || !recoveryHash) {
+          generatedRecoveryKey = generateRecoveryKey();
+          const recoveryCreds = hashPassword(normalizeRecoveryKey(generatedRecoveryKey));
+          recoverySalt = recoveryCreds.salt;
+          recoveryHash = recoveryCreds.hash;
+        }
+
+        db.adminAuth = {
+          salt: nextPass.salt,
+          hash: nextPass.hash,
+          recoverySalt,
+          recoveryHash,
+          recoveryAttempts: 0,
+          recoveryLockedUntil: null,
+          claimedAt: (db.adminAuth && db.adminAuth.claimedAt) || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        await writeDb(db);
+
+        sendJson(res, 200, {
+          updated: true,
+          ...(generatedRecoveryKey ? { recoveryKey: generatedRecoveryKey } : {})
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/recovery-key') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        if (getEnvAdminPasscode()) {
+          sendJson(res, 409, {
+            error: 'ECON_ADMIN_PASSCODE is active in your server environment. Recovery keys apply only when using a database-stored passcode.'
+          });
+          return;
+        }
+        if (!db.adminAuth || !db.adminAuth.hash) {
+          sendJson(res, 400, { error: 'Teacher Admin passcode is not configured in storage.' });
+          return;
+        }
+
+        const recoveryKey = generateRecoveryKey();
+        const recoveryCreds = hashPassword(normalizeRecoveryKey(recoveryKey));
+        db.adminAuth.recoverySalt = recoveryCreds.salt;
+        db.adminAuth.recoveryHash = recoveryCreds.hash;
+        db.adminAuth.recoveryAttempts = 0;
+        db.adminAuth.recoveryLockedUntil = null;
+        db.adminAuth.updatedAt = new Date().toISOString();
+        await writeDb(db);
+
+        sendJson(res, 200, { recoveryKey });
         return;
       }
 
@@ -706,6 +1027,10 @@ export function createRecordingsService(baseDir, options = {}) {
             const nextCreds = hashPassword(password);
             existing.passwordSalt = nextCreds.salt;
             existing.passwordHash = nextCreds.hash;
+            existing.resetCodeSalt = null;
+            existing.resetCodeHash = null;
+            existing.resetCodeExpiresAt = null;
+            existing.resetAttempts = 0;
           }
           await writeDb(db);
           sendJson(res, 200, { student: sanitizeStudent(existing) });
@@ -734,6 +1059,52 @@ export function createRecordingsService(baseDir, options = {}) {
         db.students.push(created);
         await writeDb(db);
         sendJson(res, 201, { student: sanitizeStudent(created) });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/students/reset-code') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+
+        const body = await bodyPromise;
+        const phone = normalizePhoneNumber(body.phone);
+        if (!phone) {
+          sendJson(res, 400, { error: 'Enter a valid student phone number.' });
+          return;
+        }
+        if (TEACHER_ADMIN_PHONES.has(phone)) {
+          sendJson(res, 409, { error: 'Official teacher numbers cannot use student reset codes.' });
+          return;
+        }
+
+        const student = db.students.find((s) => s.phone === phone);
+        if (!student) {
+          sendJson(res, 404, { error: 'Student account not found for that phone number.' });
+          return;
+        }
+
+        const resetCode = generateResetCode();
+        const resetCreds = hashPassword(normalizeResetCode(resetCode));
+        student.resetCodeSalt = resetCreds.salt;
+        student.resetCodeHash = resetCreds.hash;
+        student.resetCodeExpiresAt = Date.now() + RESET_CODE_TTL_MS;
+        student.resetAttempts = 0;
+        await writeDb(db);
+
+        sendJson(res, 200, {
+          phone: student.phone,
+          name: student.name,
+          resetCode,
+          expiresInMinutes: 15,
+          expiresAt: new Date(student.resetCodeExpiresAt).toISOString()
+        });
         return;
       }
 
@@ -825,6 +1196,9 @@ export function createRecordingsService(baseDir, options = {}) {
       sendJson(res, 404, { error: 'API route not found.' });
     } catch (err) {
       const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
+      if (status === 500) {
+        console.error('[recordings-api] unexpected error:', err);
+      }
       sendJson(res, status, { error: status === 500 ? 'Internal server error.' : err.message });
     }
   };
