@@ -2,9 +2,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SESSION_SECRET = process.env.SESSION_SECRET
-  ? crypto.createHash('sha256').update(String(process.env.SESSION_SECRET)).digest()
-  : crypto.randomBytes(32);
+const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
+
+function getSessionSecret() {
+  const explicit = typeof process.env.SESSION_SECRET === 'string' ? process.env.SESSION_SECRET.trim() : '';
+  if (explicit) {
+    return crypto.createHash('sha256').update(explicit).digest();
+  }
+  const adminPass = typeof process.env.ECON_ADMIN_PASSCODE === 'string' ? process.env.ECON_ADMIN_PASSCODE.trim() : '';
+  if (adminPass) {
+    return crypto.createHmac('sha256', 'econ-campus-session-v1').update(adminPass).digest();
+  }
+  return FALLBACK_SESSION_SECRET;
+}
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const VALID_BATCHES = new Set(['2028', '2027', '7teen']);
@@ -149,7 +159,7 @@ export function signSessionToken(payload) {
     exp: Date.now() + SESSION_TTL_MS
   };
   const encoded = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
@@ -160,7 +170,7 @@ export function verifySessionToken(token) {
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
 
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig, 'utf8');
   const expectedBuf = Buffer.from(expectedSig, 'utf8');
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -181,44 +191,126 @@ export function verifySessionToken(token) {
   }
 }
 
-export function createRecordingsService(baseDir) {
+const KV_DB_KEY = 'econ_campus:recordings_db_v1';
+
+function createInitialDb() {
+  return {
+    adminAuth: null,
+    students: [],
+    recordings: DEFAULT_RECORDINGS.map((rec) => ({ ...rec }))
+  };
+}
+
+function normalizeLoadedDb(parsed) {
+  return {
+    adminAuth: parsed && parsed.adminAuth ? parsed.adminAuth : null,
+    students: Array.isArray(parsed && parsed.students) ? parsed.students : [],
+    recordings: Array.isArray(parsed && parsed.recordings) ? parsed.recordings : DEFAULT_RECORDINGS.map((rec) => ({ ...rec }))
+  };
+}
+
+function getKvRestConfig() {
+  const url = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (url && token) {
+    return { url, token };
+  }
+  return null;
+}
+
+export function createRecordingsService(baseDir, options = {}) {
   const dataDir = path.join(baseDir, 'server-data');
   const dbPath = path.join(dataDir, 'recordings-db.json');
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
 
-  function ensureDbLoaded() {
-    fs.mkdirSync(dataDir, { recursive: true });
-    if (!fs.existsSync(dbPath)) {
-      const initial = {
-        adminAuth: null,
-        students: [],
-        recordings: DEFAULT_RECORDINGS
-      };
-      writeDb(initial);
-      return initial;
+  async function runKvCommand(kvConfig, commandParts) {
+    const response = await fetchImpl(kvConfig.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kvConfig.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(commandParts)
+    });
+    if (!response.ok) {
+      throw Object.assign(new Error(`Cloud storage request failed (${response.status}).`), { statusCode: 503 });
     }
+    const payload = await response.json();
+    if (payload && payload.error) {
+      throw Object.assign(new Error('Cloud storage error.'), { statusCode: 503 });
+    }
+    return payload ? payload.result : null;
+  }
+
+  function getStorageMode() {
+    if (getKvRestConfig()) return 'kv';
+    if (process.env.VERCEL === '1') return 'ephemeral';
+    return 'file';
+  }
+
+  async function ensureDbLoaded() {
+    const kvConfig = getKvRestConfig();
+    if (kvConfig) {
+      const raw = await runKvCommand(kvConfig, ['GET', KV_DB_KEY]);
+      if (!raw) {
+        const initial = createInitialDb();
+        await runKvCommand(kvConfig, ['SET', KV_DB_KEY, JSON.stringify(initial)]);
+        return initial;
+      }
+      try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return normalizeLoadedDb(parsed);
+      } catch (_err) {
+        return createInitialDb();
+      }
+    }
+
+    if (process.env.VERCEL === '1') {
+      return createInitialDb();
+    }
+
     try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      if (!fs.existsSync(dbPath)) {
+        const initial = createInitialDb();
+        await writeDb(initial);
+        return initial;
+      }
       const raw = fs.readFileSync(dbPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
-        adminAuth: parsed && parsed.adminAuth ? parsed.adminAuth : null,
-        students: Array.isArray(parsed && parsed.students) ? parsed.students : [],
-        recordings: Array.isArray(parsed && parsed.recordings) ? parsed.recordings : DEFAULT_RECORDINGS
-      };
+      return normalizeLoadedDb(JSON.parse(raw));
     } catch (_err) {
-      const fallback = {
-        adminAuth: null,
-        students: [],
-        recordings: DEFAULT_RECORDINGS
-      };
-      return fallback;
+      return createInitialDb();
     }
   }
 
-  function writeDb(db) {
-    fs.mkdirSync(dataDir, { recursive: true });
-    const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), { encoding: 'utf8', mode: 0o600 });
-    fs.renameSync(tmpPath, dbPath);
+  async function writeDb(db) {
+    const kvConfig = getKvRestConfig();
+    if (kvConfig) {
+      await runKvCommand(kvConfig, ['SET', KV_DB_KEY, JSON.stringify(db)]);
+      return;
+    }
+
+    if (process.env.VERCEL === '1') {
+      throw Object.assign(
+        new Error('Database storage is not connected on Vercel yet. Add Upstash Redis in Vercel Storage (or set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) and redeploy.'),
+        { statusCode: 503 }
+      );
+    }
+
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, dbPath);
+    } catch (err) {
+      if (err && (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM')) {
+        throw Object.assign(
+          new Error('Storage filesystem is read-only. Connect Upstash Redis in Vercel Storage (UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) and redeploy.'),
+          { statusCode: 503 }
+        );
+      }
+      throw err;
+    }
   }
 
   function getEnvAdminPasscode() {
@@ -256,6 +348,26 @@ export function createRecordingsService(baseDir) {
   }
 
   function readJsonBody(req) {
+    if (req.body !== undefined) {
+      if (req.body === null) return Promise.resolve({});
+      if (typeof req.body === 'string') {
+        if (!req.body.trim()) return Promise.resolve({});
+        try {
+          const parsed = JSON.parse(req.body);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return Promise.reject(Object.assign(new Error('Invalid JSON object'), { statusCode: 400 }));
+          }
+          return Promise.resolve(parsed);
+        } catch (_err) {
+          return Promise.reject(Object.assign(new Error('Malformed JSON body'), { statusCode: 400 }));
+        }
+      }
+      if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+        return Promise.resolve(req.body);
+      }
+      return Promise.reject(Object.assign(new Error('Invalid JSON object'), { statusCode: 400 }));
+    }
+
     return new Promise((resolve, reject) => {
       let totalBytes = 0;
       const chunks = [];
@@ -370,19 +482,25 @@ export function createRecordingsService(baseDir) {
   }
 
   return async function handleApiRequest(req, res, urlPath) {
-    const db = ensureDbLoaded();
-
     try {
+      const bodyPromise = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH'
+        ? readJsonBody(req)
+        : Promise.resolve({});
+      bodyPromise.catch(() => {});
+
+      const db = await ensureDbLoaded();
+
       if (req.method === 'GET' && urlPath === '/api/recordings/status') {
         sendJson(res, 200, {
           adminConfigured: isAdminConfigured(db),
-          usingEnvPasscode: Boolean(getEnvAdminPasscode())
+          usingEnvPasscode: Boolean(getEnvAdminPasscode()),
+          storageMode: getStorageMode()
         });
         return;
       }
 
       if (req.method === 'POST' && urlPath === '/api/recordings/register') {
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
@@ -426,7 +544,7 @@ export function createRecordingsService(baseDir) {
           createdAt: new Date().toISOString()
         };
         db.students.push(newStudent);
-        writeDb(db);
+        await writeDb(db);
 
         const token = signSessionToken({ sub: phone, role: 'student' });
         sendJson(res, 201, {
@@ -437,7 +555,7 @@ export function createRecordingsService(baseDir) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/recordings/login') {
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const password = typeof body.password === 'string' ? body.password : '';
 
@@ -485,7 +603,7 @@ export function createRecordingsService(baseDir) {
           sendJson(res, 409, { error: 'Teacher Admin passcode is already configured.' });
           return;
         }
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const password = typeof body.password === 'string' ? body.password : '';
         if (password.length < 6 || password.length > 128) {
           sendJson(res, 400, { error: 'Teacher Admin password must be 6 to 128 characters.' });
@@ -498,7 +616,7 @@ export function createRecordingsService(baseDir) {
           hash,
           claimedAt: new Date().toISOString()
         };
-        writeDb(db);
+        await writeDb(db);
 
         const token = signSessionToken({ sub: 'admin', role: 'admin' });
         sendJson(res, 201, {
@@ -513,7 +631,7 @@ export function createRecordingsService(baseDir) {
           sendJson(res, 400, { error: 'Teacher Admin password is not set yet. Use the first-run setup form to create it.' });
           return;
         }
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const password = typeof body.password === 'string' ? body.password : '';
         if (!password) {
           sendJson(res, 400, { error: 'Enter the Teacher Admin passcode.' });
@@ -554,7 +672,7 @@ export function createRecordingsService(baseDir) {
           return;
         }
 
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '2027';
@@ -589,7 +707,7 @@ export function createRecordingsService(baseDir) {
             existing.passwordSalt = nextCreds.salt;
             existing.passwordHash = nextCreds.hash;
           }
-          writeDb(db);
+          await writeDb(db);
           sendJson(res, 200, { student: sanitizeStudent(existing) });
           return;
         }
@@ -614,7 +732,7 @@ export function createRecordingsService(baseDir) {
           createdAt: new Date().toISOString()
         };
         db.students.push(created);
-        writeDb(db);
+        await writeDb(db);
         sendJson(res, 201, { student: sanitizeStudent(created) });
         return;
       }
@@ -630,7 +748,7 @@ export function createRecordingsService(baseDir) {
           return;
         }
 
-        const body = await readJsonBody(req);
+        const body = await bodyPromise;
         const title = typeof body.title === 'string' ? body.title.trim() : '';
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
         const month = typeof body.month === 'string' ? body.month.trim() : '';
@@ -676,7 +794,7 @@ export function createRecordingsService(baseDir) {
           videoUrl
         };
         db.recordings.unshift(newRec);
-        writeDb(db);
+        await writeDb(db);
         sendJson(res, 201, { recording: newRec });
         return;
       }
@@ -699,7 +817,7 @@ export function createRecordingsService(baseDir) {
           return;
         }
         db.recordings.splice(idx, 1);
-        writeDb(db);
+        await writeDb(db);
         sendJson(res, 200, { deletedId: id });
         return;
       }

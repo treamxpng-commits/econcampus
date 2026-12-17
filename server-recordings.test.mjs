@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createRecordingsService } from './server-recordings.mjs';
+import { resolveApiUrlPath } from './api/index.mjs';
 
 function invokeApi(handler, { method = 'GET', url = '/', body = null, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -152,3 +153,115 @@ test('ECON_ADMIN_PASSCODE authenticates teacher via both /api/admin/login and te
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('resolveApiUrlPath resolves Vercel rewrite query params and direct paths', () => {
+  assert.equal(resolveApiUrlPath('/api/index.mjs?__api_path=/api/recordings/login'), '/api/recordings/login');
+  assert.equal(resolveApiUrlPath('/api/index.mjs?__api_path=admin/recordings/rec-1'), '/api/admin/recordings/rec-1');
+  assert.equal(resolveApiUrlPath('/api/recordings/status?foo=1'), '/api/recordings/status');
+});
+
+test('Vercel KV / Upstash REST storage persists students and handles pre-parsed req.body', async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const prevPass = process.env.ECON_ADMIN_PASSCODE;
+  process.env.UPSTASH_REDIS_REST_URL = 'https://mock-upstash.example.com';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+  process.env.ECON_ADMIN_PASSCODE = 'VercelAdmin2026!';
+
+  const store = new Map();
+  const mockFetch = async (_url, init) => {
+    const cmd = JSON.parse(init.body);
+    if (cmd[0] === 'GET') {
+      return { ok: true, json: async () => ({ result: store.get(cmd[1]) ?? null }) };
+    }
+    if (cmd[0] === 'SET') {
+      store.set(cmd[1], cmd[2]);
+      return { ok: true, json: async () => ({ result: 'OK' }) };
+    }
+    return { ok: false, status: 400, json: async () => ({ error: 'Unsupported' }) };
+  };
+
+  try {
+    const handlerA = createRecordingsService('/nonexistent-vercel-ro-dir', { fetchImpl: mockFetch });
+
+    // Simulate pre-parsed req.body as sent by Vercel Node runtime
+    const regReq = new EventEmitter();
+    regReq.method = 'POST';
+    regReq.url = '/api/recordings/register';
+    regReq.headers = {};
+    regReq.body = { name: 'Nimali Silva', phone: '0771234567', batch: '2027', password: 'StudentPass1!' };
+    const regChunks = [];
+    let regStatus = 200;
+    await handlerA(regReq, {
+      writeHead(code) { regStatus = code; },
+      end(data) { if (data) regChunks.push(Buffer.from(data)); }
+    }, '/api/recordings/register');
+    const regJson = JSON.parse(Buffer.concat(regChunks).toString('utf8'));
+    assert.equal(regStatus, 201);
+    assert.equal(regJson.user.phone, '0771234567');
+
+    // Second cold-started service instance reads same student from KV REST store
+    const handlerB = createRecordingsService('/nonexistent-vercel-ro-dir', { fetchImpl: mockFetch });
+    const loginRes = await invokeApi(handlerB, {
+      method: 'POST',
+      url: '/api/recordings/login',
+      body: { phone: '0771234567', password: 'StudentPass1!' }
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.body.user.name, 'Nimali Silva');
+
+    // Verify token issued by instance B works cleanly on instance A
+    const catalogRes = await invokeApi(handlerA, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${loginRes.body.token}` }
+    });
+    assert.equal(catalogRes.status, 200);
+    assert.equal(catalogRes.body.user.phone, '0771234567');
+  } finally {
+    if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl; else delete process.env.UPSTASH_REDIS_REST_URL;
+    if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken; else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    if (prevPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevPass; else delete process.env.ECON_ADMIN_PASSCODE;
+  }
+});
+
+test('Vercel without KV storage allows ECON_ADMIN_PASSCODE login and returns 503 on writes', async () => {
+  const prevVercel = process.env.VERCEL;
+  const prevPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevKvUrl = process.env.KV_REST_API_URL;
+  const prevUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+  process.env.VERCEL = '1';
+  process.env.ECON_ADMIN_PASSCODE = 'TeacherPass123';
+  delete process.env.KV_REST_API_URL;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+
+  try {
+    const handler = createRecordingsService('/nonexistent-vercel-ro-dir');
+
+    const statusRes = await invokeApi(handler, { method: 'GET', url: '/api/recordings/status' });
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.body.storageMode, 'ephemeral');
+    assert.equal(statusRes.body.adminConfigured, true);
+
+    const adminLoginRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'TeacherPass123' }
+    });
+    assert.equal(adminLoginRes.status, 200);
+
+    const regRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Kasun Perera', phone: '0719998888', batch: '2027', password: 'password123' }
+    });
+    assert.equal(regRes.status, 503);
+    assert.match(regRes.body.error, /Upstash Redis/i);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    if (prevKvUrl !== undefined) process.env.KV_REST_API_URL = prevKvUrl;
+    if (prevUpstashUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrl;
+  }
+});
+

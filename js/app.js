@@ -1360,7 +1360,10 @@
     return fetch(url, Object.assign({}, opts, { headers: headers })).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
-          var err = new Error(data && data.error ? data.error : 'Request failed');
+          var fallbackMsg = res.status === 404
+            ? 'Recording API (/api) was not found on this host. Ensure /api serverless routes are deployed.'
+            : 'Request failed (' + res.status + ')';
+          var err = new Error(data && data.error ? data.error : fallbackMsg);
           err.status = res.status;
           throw err;
         }
