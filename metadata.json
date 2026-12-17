@@ -2,5 +2,7 @@
   "name": "ECON CAMPUS",
   "description": "G.C.E. Advanced Level Economics Learning Hub with lesson modules, reading books, lesson papers, short notes, MCQ guides, and self-exam forms.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
