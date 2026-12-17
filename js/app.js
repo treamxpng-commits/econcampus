@@ -388,6 +388,83 @@
       }
     ];
 
+    var portalTiles = [
+      {
+        id: 'live-class',
+        variant: 'portal-live',
+        title: 'Join Live Class',
+        subtitle: 'සජීවී පන්තියට සම්බන්ධ වන්න',
+        navSection: 'class-details',
+        badge: 'LIVE',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="6" y="10" width="52" height="36" rx="8" fill="rgba(255,255,255,0.22)" stroke="#FFFFFF" stroke-width="2.6"/><polygon points="27,21 27,35 40,28" fill="#FFFFFF"/><rect x="21" y="49" width="22" height="4" rx="2" fill="rgba(255,255,255,0.75)"/></svg>'
+      },
+      {
+        id: 'all-lessons',
+        variant: 'portal-lessons',
+        title: 'පාඩම් 12ම A to Z මෙතනින්',
+        subtitle: 'සියලු පාඩම් සම්පූර්ණව',
+        navSection: 'lessons',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M8 15c0-2.5 2-4.5 4.5-4.5H28c2.8 0 4 2 4 4.5v34c-2.5-2.2-5.5-3-9-3H12.5A4.5 4.5 0 0 1 8 41.5V15Z" fill="#FFFFFF" fill-opacity="0.94"/><path d="M56 15c0-2.5-2-4.5-4.5-4.5H36c-2.8 0-4 2-4 4.5v34c2.5-2.2 5.5-3 9-3h10.5A4.5 4.5 0 0 0 56 41.5V15Z" fill="#E0F2FE"/><path d="M14 20h12M14 27h12M14 34h10M38 20h12M38 27h12M38 34h10" stroke="#0284C7" stroke-width="2.4" stroke-linecap="round"/><path d="M39 42h8v14l-4-3.2L39 56V42Z" fill="#FBBF24"/></svg>'
+      },
+      {
+        id: 'timetable',
+        variant: 'portal-timetable',
+        title: 'පන්ති කාලසටහන මෙතනින්',
+        subtitle: '2028 · 2027 · 7teen Timetable',
+        navSection: 'class-details',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="9" y="14" width="46" height="40" rx="8" fill="#FFFFFF" fill-opacity="0.95"/><path d="M9 22a8 8 0 0 1 8-8h30a8 8 0 0 1 8 8v5H9v-5Z" fill="#FACC15"/><rect x="19" y="8" width="5" height="10" rx="2.5" fill="#1E1B4B"/><rect x="40" y="8" width="5" height="10" rx="2.5" fill="#1E1B4B"/><rect x="16" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="28.5" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="41" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="16" y="43" width="7" height="6" rx="1.5" fill="#6366F1"/><rect x="28.5" y="43" width="7" height="6" rx="1.5" fill="#6366F1"/></svg>'
+      },
+      {
+        id: 'inquiries',
+        variant: 'portal-inquiries',
+        title: 'පන්ති පිළිබඳ විමසීම්',
+        subtitle: 'Class Inquiries',
+        navSection: 'social-media',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M32 10c13.3 0 24 9.2 24 20.5S45.3 51 32 51c-3.3 0-6.5-.6-9.4-1.7L12 54l3.1-9.4C10.6 40.9 8 36 8 30.5 8 19.2 18.7 10 32 10Z" fill="#FFFFFF" fill-opacity="0.96"/><path d="M26.5 24.5a5.5 5.5 0 0 1 10.6 2c0 3.4-5.1 4.4-5.1 8" stroke="#0D9488" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="40.5" r="2.4" fill="#0D9488"/></svg>'
+      },
+      {
+        id: 'support',
+        variant: 'portal-support',
+        title: 'සිසු විමසුම් / ප්‍රශ්න හා ගැටලු',
+        subtitle: 'Student Support',
+        scrollTarget: 'home-faq-section',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M26 12c11 0 19.5 7.4 19.5 16.5S37 45 26 45c-2.6 0-5.1-.4-7.4-1.3L10 47.5l2.5-7.4C8.8 37.1 6.5 33 6.5 28.5 6.5 19.4 15 12 26 12Z" fill="#FFFFFF" fill-opacity="0.95"/><circle cx="19" cy="28.5" r="2.3" fill="#DB2777"/><circle cx="26" cy="28.5" r="2.3" fill="#DB2777"/><circle cx="33" cy="28.5" r="2.3" fill="#DB2777"/><path d="M40 27c8.2 0 15 5.4 15 12.2 0 3.3-1.6 6.2-4.2 8.4l1.9 5.6-6.5-2.8c-1.9.6-4 .9-6.2.9-6.8 0-12.5-3.6-14.3-8.6" fill="#FBCFE8" fill-opacity="0.88"/></svg>'
+      },
+      {
+        id: 'facilities',
+        variant: 'portal-facilities',
+        title: 'සියලුම පහසුකම්',
+        subtitle: 'All Facilities',
+        navSection: 'dashboard',
+        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M8 18a6 6 0 0 1 6-6h13l5 6h18a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V18Z" fill="#FDE68A"/><path d="M12 24h44a4 4 0 0 1 3.9 4.9l-4 17A6 6 0 0 1 50 52H14a6 6 0 0 1-6-6V28a4 4 0 0 1 4-4Z" fill="#FBBF24"/></svg>'
+      }
+    ];
+
+    var portalTilesHtml = portalTiles.map(function (tile) {
+      var targetAttr = tile.navSection
+        ? 'data-nav-section="' + escapeHtml(tile.navSection) + '"'
+        : 'data-scroll-target="' + escapeHtml(tile.scrollTarget) + '"';
+      var liveBadge = tile.badge
+        ? '<span class="portal-live-tag">' + escapeHtml(tile.badge) + '</span>'
+        : '';
+
+      return (
+        '<button type="button" class="portal-tile ' + tile.variant + '" ' + targetAttr + '>' +
+          '<span class="portal-tile-visual">' +
+            tile.icon +
+            liveBadge +
+          '</span>' +
+          '<span class="portal-tile-copy">' +
+            '<span class="portal-tile-title">' + escapeHtml(tile.title) + '</span>' +
+            '<span class="portal-tile-sub">' + escapeHtml(tile.subtitle) + '</span>' +
+          '</span>' +
+          '<span class="portal-tile-arrow" aria-hidden="true">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>' +
+          '</span>' +
+        '</button>'
+      );
+    }).join('');
+
     var resultsHtml = classResults.map(function (item) {
       return (
         '<div class="result-card ' + item.tone + '">' +
@@ -402,25 +479,53 @@
     }).join('');
 
     return (
-      '<section class="hero-banner hero-banner-home">' +
-        '<div class="hero-copy">' +
-          '<div class="hero-brand-row">' +
-            '<div class="hero-logo-box">' +
+      '<div class="home-showcase-wrap">' +
+        '<section class="hero-banner hero-banner-home hero-showcase">' +
+          '<div class="hero-copy">' +
+            '<div class="hero-logo-stack">' +
               '<img src="public/assets/econ-campus-hero-logo.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="hero-logo-img" />' +
             '</div>' +
             '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
+            '<h2 class="hero-title">ECON CAMPUS<span class="hero-byline">BY YOSANTHA RAJAGURU</span></h2>' +
+            '<div class="hero-actions">' +
+              '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
+              '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
+            '</div>' +
           '</div>' +
-          '<h2 class="hero-title">ECON CAMPUS<span class="hero-byline">BY YOSANTHA RAJAGURU</span></h2>' +
-          '<p class="hero-desc">Your structured A/L Economics hub across Lessons 01 to 12 with Reading Books, Lesson Papers, Short Notes, MCQ Answer Guides, Self-Exam Forms, and the Full Syllabus.</p>' +
-          '<div class="hero-actions">' +
-            '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
-            '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
+          '<div class="hero-media">' +
+            '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
           '</div>' +
-        '</div>' +
-        '<div class="hero-media">' +
-          '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
-        '</div>' +
-      '</section>' +
+          '<svg class="hero-bottom-wave" viewBox="0 0 1440 84" preserveAspectRatio="none" aria-hidden="true">' +
+            '<path class="hero-wave-glow" d="M0,36 C380,82 1040,-4 1440,34 L1440,84 L0,84 Z"></path>' +
+            '<path class="hero-wave-fill" d="M0,52 C380,88 1040,12 1440,46 L1440,84 L0,84 Z"></path>' +
+          '</svg>' +
+        '</section>' +
+
+        '<section class="portal-sheet" aria-label="Quick Access Student Portal">' +
+          '<header class="portal-sheet-head">' +
+            '<h2 class="portal-headline">ඔබට අවශ්‍ය සියල්ල <span class="portal-underline-wrap">එකම තැනකින්!' +
+              '<svg class="portal-brush-underline" viewBox="0 0 260 18" preserveAspectRatio="none" aria-hidden="true">' +
+                '<path d="M4,11 C75,4 185,5 256,10" stroke="#FBBF24" stroke-width="5.5" stroke-linecap="round" fill="none"/>' +
+              '</svg>' +
+            '</span></h2>' +
+            '<div class="portal-kicker-row">' +
+              '<span class="portal-kicker-line" aria-hidden="true"></span>' +
+              '<span class="portal-kicker-text">QUICK ACCESS <span aria-hidden="true">|</span> STUDENT PORTAL</span>' +
+              '<span class="portal-kicker-line" aria-hidden="true"></span>' +
+            '</div>' +
+          '</header>' +
+
+          '<div class="portal-grid">' + portalTilesHtml + '</div>' +
+
+          '<div class="portal-recording-bar">' +
+            '<div class="portal-recording-copy">' +
+              '<strong>Missed a Live Zoom Session?</strong>' +
+              '<span>Watch paid class recordings organized month-wise with your student login.</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-nav-section="recording">Open RECORDING Portal →</button>' +
+          '</div>' +
+        '</section>' +
+      '</div>' +
 
       '<section class="results-section" aria-label="Decade of Class Results">' +
         '<div class="section-header-bar">' +
@@ -1966,6 +2071,16 @@
       var navTarget = event.target.closest('[data-nav-section]');
       if (navTarget) {
         navigateTo(navTarget.getAttribute('data-nav-section'));
+        return;
+      }
+
+      var scrollBtn = event.target.closest('[data-scroll-target]');
+      if (scrollBtn) {
+        var targetId = scrollBtn.getAttribute('data-scroll-target');
+        var scrollDest = targetId ? document.getElementById(targetId) : null;
+        if (scrollDest) {
+          scrollDest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
         return;
       }
 
