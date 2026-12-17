@@ -24,7 +24,8 @@ const MIME_TYPES = {
 const PUBLIC_FILES = new Set([
   path.resolve(__dirname, 'index.html'),
   path.resolve(__dirname, 'google13c51b32e2aa42d0.html'),
-  path.resolve(__dirname, 'ads.txt')
+  path.resolve(__dirname, 'ads.txt'),
+  path.resolve(__dirname, 'favicon.ico')
 ]);
 
 const PUBLIC_DIRS = [
