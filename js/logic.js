@@ -375,6 +375,162 @@
     };
   }
 
+  /**
+   * Maps a percentage score to standard Sri Lankan G.C.E. A/L grade band.
+   * @param {number} percentage
+   * @returns {'A'|'B'|'C'|'S'|'W'}
+   */
+  function getGradeBand(percentage) {
+    var pct = Number(percentage) || 0;
+    if (pct >= 75) return 'A';
+    if (pct >= 65) return 'B';
+    if (pct >= 55) return 'C';
+    if (pct >= 35) return 'S';
+    return 'W';
+  }
+
+  /**
+   * Selects quiz questions for either full 50-MCQ past paper simulation or unit drill.
+   * @param {Array} bank
+   * @param {'full-50'|'lesson-drill'} mode
+   * @param {number|null} lessonId
+   * @returns {Array}
+   */
+  function buildQuizQuestions(bank, mode, lessonId) {
+    if (!Array.isArray(bank)) return [];
+    if (mode === 'lesson-drill' && lessonId) {
+      var targetId = Number(lessonId);
+      return bank.filter(function (q) {
+        return q && Number(q.lessonId) === targetId;
+      });
+    }
+    return bank.slice();
+  }
+
+  /**
+   * Formats remaining or elapsed seconds cleanly as MM:SS or H:MM:SS.
+   * @param {number} totalSeconds
+   * @returns {string}
+   */
+  function formatCountdownSeconds(totalSeconds) {
+    var secs = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    var hours = Math.floor(secs / 3600);
+    var mins = Math.floor((secs % 3600) / 60);
+    var rem = secs % 60;
+    var mm = mins < 10 ? '0' + mins : String(mins);
+    var ss = rem < 10 ? '0' + rem : String(rem);
+    if (hours > 0) {
+      return hours + ':' + mm + ':' + ss;
+    }
+    return mm + ':' + ss;
+  }
+
+  /**
+   * Scores an MCQ quiz attempt and computes a lesson-by-lesson diagnostic breakdown.
+   * @param {Array} questions
+   * @param {Object<string|number, number>} answersMap
+   */
+  function scoreQuizAttempt(questions, answersMap) {
+    var qs = Array.isArray(questions) ? questions : [];
+    var answers = answersMap && typeof answersMap === 'object' ? answersMap : {};
+    var correctCount = 0;
+    var wrongCount = 0;
+    var answeredCount = 0;
+    var lessonBuckets = {};
+
+    qs.forEach(function (q) {
+      if (!q) return;
+      var lid = Number(q.lessonId) || 0;
+      if (!lessonBuckets[lid]) {
+        lessonBuckets[lid] = { lessonId: lid, total: 0, correct: 0, answered: 0 };
+      }
+      lessonBuckets[lid].total += 1;
+
+      var chosen = answers[q.id];
+      var hasAnswer = typeof chosen === 'number' && chosen >= 0;
+      if (hasAnswer) {
+        answeredCount += 1;
+        lessonBuckets[lid].answered += 1;
+        if (chosen === q.correctIndex) {
+          correctCount += 1;
+          lessonBuckets[lid].correct += 1;
+        } else {
+          wrongCount += 1;
+        }
+      }
+    });
+
+    var total = qs.length;
+    var unansweredCount = Math.max(0, total - answeredCount);
+    var percentage = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+    var gradeBand = getGradeBand(percentage);
+
+    var lessonBreakdown = Object.keys(lessonBuckets)
+      .map(function (k) {
+        var b = lessonBuckets[k];
+        return {
+          lessonId: b.lessonId,
+          total: b.total,
+          correct: b.correct,
+          answered: b.answered,
+          percentage: b.total > 0 ? Math.round((b.correct / b.total) * 100) : 0
+        };
+      })
+      .sort(function (a, b) { return a.lessonId - b.lessonId; });
+
+    return {
+      total: total,
+      answeredCount: answeredCount,
+      correctCount: correctCount,
+      wrongCount: wrongCount,
+      unansweredCount: unansweredCount,
+      percentage: percentage,
+      gradeBand: gradeBand,
+      lessonBreakdown: lessonBreakdown
+    };
+  }
+
+  /**
+   * Filters review questions by result status ('all'|'incorrect'|'flagged'|'correct').
+   * @param {Array} questions
+   * @param {Object<string|number, number>} answersMap
+   * @param {Array<number>} flaggedIds
+   * @param {'all'|'incorrect'|'flagged'|'correct'} filterMode
+   * @returns {Array}
+   */
+  function filterReviewQuestions(questions, answersMap, flaggedIds, filterMode) {
+    var qs = Array.isArray(questions) ? questions : [];
+    var answers = answersMap && typeof answersMap === 'object' ? answersMap : {};
+    var flagged = Array.isArray(flaggedIds) ? flaggedIds : [];
+    var mode = filterMode || 'all';
+
+    if (mode === 'all') return qs.slice();
+    return qs.filter(function (q) {
+      if (!q) return false;
+      var chosen = answers[q.id];
+      var isCorrect = typeof chosen === 'number' && chosen === q.correctIndex;
+      if (mode === 'correct') return isCorrect;
+      if (mode === 'incorrect') return !isCorrect;
+      if (mode === 'flagged') return flagged.indexOf(q.id) !== -1;
+      return true;
+    });
+  }
+
+  /**
+   * Prepends a completed MCQ attempt summary to local attempt history (capped at maxItems).
+   * @param {Array} history
+   * @param {Object} attempt
+   * @param {number} maxItems
+   * @returns {Array}
+   */
+  function recordMcqAttempt(history, attempt, maxItems) {
+    var limit = maxItems || 10;
+    var list = Array.isArray(history) ? history.slice() : [];
+    if (!attempt || typeof attempt.total !== 'number') return list;
+    list.unshift(attempt);
+    return list.slice(0, limit);
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -390,7 +546,13 @@
     normalizePhoneNumber: normalizePhoneNumber,
     formatMonthLabel: formatMonthLabel,
     groupRecordingsByMonth: groupRecordingsByMonth,
-    toVideoEmbedInfo: toVideoEmbedInfo
+    toVideoEmbedInfo: toVideoEmbedInfo,
+    getGradeBand: getGradeBand,
+    buildQuizQuestions: buildQuizQuestions,
+    formatCountdownSeconds: formatCountdownSeconds,
+    scoreQuizAttempt: scoreQuizAttempt,
+    filterReviewQuestions: filterReviewQuestions,
+    recordMcqAttempt: recordMcqAttempt
   };
 
   if (typeof module !== 'undefined' && module.exports) {

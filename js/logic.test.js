@@ -184,3 +184,75 @@ test('toVideoEmbedInfo enforces HTTPS and converts YouTube/Drive/MP4 URLs safely
   const mp4 = EconLogic.toVideoEmbedInfo('https://cdn.example.com/lesson1.mp4');
   assert.equal(mp4.kind, 'video');
 });
+
+const MCQ_BANK = require('./mcq-bank.js');
+
+test('ECON_MCQ_BANK contains 50 authentic A/L Economics questions matching unit weight blueprint', () => {
+  assert.equal(MCQ_BANK.length, 50);
+
+  const expectedCounts = {
+    1: 4, 2: 7, 3: 3, 4: 4, 5: 4, 6: 3,
+    7: 5, 8: 5, 9: 4, 10: 3, 11: 6, 12: 2
+  };
+  const actualCounts = {};
+
+  MCQ_BANK.forEach((q, idx) => {
+    assert.equal(q.id, idx + 1);
+    assert.ok(q.lessonId >= 1 && q.lessonId <= 12);
+    assert.ok(typeof q.questionSi === 'string' && q.questionSi.trim().length > 10);
+    assert.ok(Array.isArray(q.optionsSi) && q.optionsSi.length === 5);
+    q.optionsSi.forEach((opt) => assert.ok(typeof opt === 'string' && opt.trim().length > 0));
+    assert.ok(Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 4);
+    assert.ok(typeof q.explanationSi === 'string' && q.explanationSi.trim().length > 10);
+    actualCounts[q.lessonId] = (actualCounts[q.lessonId] || 0) + 1;
+  });
+
+  assert.deepEqual(actualCounts, expectedCounts);
+});
+
+test('getGradeBand, buildQuizQuestions, formatCountdownSeconds, scoreQuizAttempt, filterReviewQuestions, and recordMcqAttempt behave deterministically', () => {
+  assert.equal(EconLogic.getGradeBand(75), 'A');
+  assert.equal(EconLogic.getGradeBand(68), 'B');
+  assert.equal(EconLogic.getGradeBand(55), 'C');
+  assert.equal(EconLogic.getGradeBand(40), 'S');
+  assert.equal(EconLogic.getGradeBand(20), 'W');
+
+  const fullQs = EconLogic.buildQuizQuestions(MCQ_BANK, 'full-50', null);
+  assert.equal(fullQs.length, 50);
+
+  const lesson2Qs = EconLogic.buildQuizQuestions(MCQ_BANK, 'lesson-drill', 2);
+  assert.equal(lesson2Qs.length, 7);
+  assert.ok(lesson2Qs.every((q) => q.lessonId === 2));
+
+  assert.equal(EconLogic.formatCountdownSeconds(7200), '2:00:00');
+  assert.equal(EconLogic.formatCountdownSeconds(125), '02:05');
+  assert.equal(EconLogic.formatCountdownSeconds(-5), '00:00');
+
+  const answers = {};
+  answers[lesson2Qs[0].id] = lesson2Qs[0].correctIndex;
+  answers[lesson2Qs[1].id] = (lesson2Qs[1].correctIndex + 1) % 5;
+
+  const score = EconLogic.scoreQuizAttempt(lesson2Qs, answers);
+  assert.equal(score.total, 7);
+  assert.equal(score.answeredCount, 2);
+  assert.equal(score.correctCount, 1);
+  assert.equal(score.wrongCount, 1);
+  assert.equal(score.unansweredCount, 5);
+  assert.equal(score.percentage, 14);
+  assert.equal(score.gradeBand, 'W');
+  assert.equal(score.lessonBreakdown.length, 1);
+  assert.equal(score.lessonBreakdown[0].correct, 1);
+
+  const flagged = [lesson2Qs[1].id, lesson2Qs[2].id];
+  assert.equal(EconLogic.filterReviewQuestions(lesson2Qs, answers, flagged, 'correct').length, 1);
+  assert.equal(EconLogic.filterReviewQuestions(lesson2Qs, answers, flagged, 'incorrect').length, 6);
+  assert.equal(EconLogic.filterReviewQuestions(lesson2Qs, answers, flagged, 'flagged').length, 2);
+
+  let history = [];
+  for (let i = 1; i <= 12; i++) {
+    history = EconLogic.recordMcqAttempt(history, { id: 'a' + i, total: 50, score: i }, 10);
+  }
+  assert.equal(history.length, 10);
+  assert.equal(history[0].id, 'a12');
+});
+

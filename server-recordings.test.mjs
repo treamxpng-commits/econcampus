@@ -533,4 +533,84 @@ test('teacher admin claim recovery key, forgot passcode reset + key rotation, lo
   }
 });
 
+test('persistent HttpOnly cookie auth survives local restarts, handles /api/recordings/session and /api/recordings/logout', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-cookie-'));
+  const prevSecret = process.env.SESSION_SECRET;
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevVercel = process.env.VERCEL;
+  delete process.env.SESSION_SECRET;
+  delete process.env.ECON_ADMIN_PASSCODE;
+  delete process.env.VERCEL;
+
+  try {
+    const handler1 = createRecordingsService(tmpDir);
+
+    // Register student with persistent staySignedIn (default true -> 30-day Max-Age cookie)
+    const regRes = await invokeApi(handler1, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Kavindu Perera', phone: '0778889999', batch: '2028', password: 'StudentPass9!', staySignedIn: true }
+    });
+    assert.equal(regRes.status, 201);
+    const setCookieHeader = regRes.headers['Set-Cookie'];
+    assert.ok(setCookieHeader && setCookieHeader.includes('econ_session='));
+    assert.ok(setCookieHeader.includes('HttpOnly'));
+    assert.ok(setCookieHeader.includes('Max-Age=2592000'));
+
+    const cookiePair = setCookieHeader.split(';')[0];
+
+    // Confirm local session-secret.txt was generated
+    assert.ok(fs.existsSync(path.join(tmpDir, 'server-data', 'session-secret.txt')));
+
+    // Fresh service instance using same tmpDir validates cookie across server restarts
+    const handler2 = createRecordingsService(tmpDir);
+    const sessionRes = await invokeApi(handler2, {
+      method: 'GET',
+      url: '/api/recordings/session',
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(sessionRes.status, 200);
+    assert.equal(sessionRes.body.authenticated, true);
+    assert.equal(sessionRes.body.user.phone, '0778889999');
+
+    // Catalog authenticates cleanly via HttpOnly cookie alone (even if __cookie__ placeholder sent)
+    const catalogRes = await invokeApi(handler2, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { cookie: cookiePair, authorization: 'Bearer __cookie__' }
+    });
+    assert.equal(catalogRes.status, 200);
+    assert.equal(catalogRes.body.user.phone, '0778889999');
+
+    // Short session (staySignedIn: false) omits Max-Age for browser-session cookie
+    const shortLogin = await invokeApi(handler2, {
+      method: 'POST',
+      url: '/api/recordings/login',
+      body: { phone: '0778889999', password: 'StudentPass9!', staySignedIn: false }
+    });
+    assert.equal(shortLogin.status, 200);
+    assert.equal(shortLogin.headers['Set-Cookie'].includes('Max-Age='), false);
+
+    // Logout clears cookie with Max-Age=0
+    const logoutRes = await invokeApi(handler2, {
+      method: 'POST',
+      url: '/api/recordings/logout',
+      body: {}
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.body.ok, true);
+    assert.ok(logoutRes.headers['Set-Cookie'].includes('Max-Age=0'));
+
+    const sessionEmpty = await invokeApi(handler2, { method: 'GET', url: '/api/recordings/session' });
+    assert.equal(sessionEmpty.status, 200);
+    assert.equal(sessionEmpty.body.authenticated, false);
+  } finally {
+    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret; else delete process.env.SESSION_SECRET;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 

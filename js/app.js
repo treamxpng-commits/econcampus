@@ -2,6 +2,7 @@
   'use strict';
 
   var DATA = root.ECON_DATA;
+  var MCQ_BANK = root.ECON_MCQ_BANK || [];
   var LOGIC = root.EconLogic;
   var STORAGE = root.EconStorage;
 
@@ -13,6 +14,7 @@
     openFaqId: 'faq-exam-structure',
     completedIds: [],
     recent: [],
+    mcqAttempts: [],
     theme: 'light'
   };
 
@@ -54,8 +56,8 @@
       subtitle: 'Official G.C.E. A/L Economics Curriculum Guide PDF'
     },
     'self-exams': {
-      title: 'Self Exams',
-      subtitle: 'Interactive Google Forms quizzes for self-assessment'
+      title: '50-MCQ & Self Exams',
+      subtitle: 'Timed 50-MCQ Past Paper Practice with Sinhala Explanations & Google Form Quizzes'
     },
     'past-papers': {
       title: 'Past Papers Section',
@@ -87,10 +89,11 @@
     }
   };
 
-  // In-memory session state (never persisted to localStorage or sessionStorage)
+  // Recording session state (hydrated across reloads via STORAGE & HttpOnly econ_session cookie)
   var recordingSession = {
     token: null,
     user: null,
+    staySignedIn: true,
     authTab: 'login',
     studentResetMode: false,
     adminResetMode: false,
@@ -108,6 +111,26 @@
     loading: false,
     error: '',
     successMsg: ''
+  };
+
+  var mcqQuiz = {
+    activeTab: 'timed-mcq',
+    viewMode: 'launcher',
+    quizMode: 'full-50',
+    selectedLessonId: 1,
+    drillModeType: 'practice',
+    questions: [],
+    currentIndex: 0,
+    answers: {},
+    flaggedIds: [],
+    remainingSec: 7200,
+    totalSec: 7200,
+    paused: false,
+    timerId: null,
+    elapsedSec: 0,
+    confirmSubmitPending: false,
+    reviewFilter: 'all',
+    lastScore: null
   };
 
   var UNIT_VISUALS = {
@@ -303,6 +326,10 @@
       section = 'home';
     }
     var sectionChanged = state.activeSection !== section;
+    if (sectionChanged && mcqQuiz.viewMode === 'running' && mcqQuiz.timerId) {
+      stopQuizTimer();
+      mcqQuiz.paused = true;
+    }
     state.activeSection = section;
     if (window.location.hash !== '#' + section) {
       history.replaceState(null, '', '#' + section);
@@ -737,9 +764,9 @@
         svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>'
       },
       {
-        title: 'Self-Exam Google Forms',
-        sub: 'Interactive Online Quizzes (Lessons 01–03)',
-        meta: '7 Active',
+        title: '50-MCQ Past Paper & Self Exams',
+        sub: 'Timed 50-MCQ Exam + Google Form Quizzes',
+        meta: '50 MCQs',
         section: 'self-exams',
         tone: 'tone-amber',
         svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
@@ -826,9 +853,9 @@
           '</div>' +
           '<div class="kpi-card tone-amber">' +
             '<div>' +
-              '<div class="kpi-label">Self Exams</div>' +
-              '<div class="kpi-value">' + stats.availableForms + '</div>' +
-              '<div class="kpi-meta">Google Forms · Units 1–3</div>' +
+              '<div class="kpi-label">Practice Exams</div>' +
+              '<div class="kpi-value">' + MCQ_BANK.length + ' MCQs</div>' +
+              '<div class="kpi-meta">' + (state.mcqAttempts.length > 0 ? 'Best Score: ' + Math.max.apply(null, state.mcqAttempts.map(function (a) { return a.percentage || 0; })) + '%' : 'Timed Paper · ' + stats.availableForms + ' Forms') + '</div>' +
             '</div>' +
             '<div class="kpi-icon-box tone-amber" aria-hidden="true">' +
               '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
@@ -945,18 +972,20 @@
           );
         }).join('');
 
-        var examsHtml = '';
-        if (lesson.selfExams && lesson.selfExams.length > 0) {
-          examsHtml = '<div class="lesson-exams-list">' + lesson.selfExams.map(function (ex) {
-            return (
-              '<button type="button" class="exam-btn" data-preview-url="' + escapeHtml(ex.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + ex.title) + '" data-preview-kicker="Self Exam Google Form" data-lesson-id="' + lesson.id + '">' +
-                escapeHtml(ex.title) + ' ↗' +
-              '</button>'
-            );
-          }).join('') + '</div>';
-        } else {
-          examsHtml = '<span class="status-text is-amber">Self Exams Coming Soon</span>';
-        }
+        var unitMcqCount = MCQ_BANK.filter(function (q) { return q.lessonId === lesson.id; }).length;
+        var formButtons = (lesson.selfExams && lesson.selfExams.length > 0)
+          ? lesson.selfExams.map(function (ex) {
+              return (
+                '<button type="button" class="exam-btn" data-preview-url="' + escapeHtml(ex.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + ex.title) + '" data-preview-kicker="Self Exam Google Form" data-lesson-id="' + lesson.id + '">' +
+                  escapeHtml(ex.title) + ' ↗' +
+                '</button>'
+              );
+            }).join('')
+          : '';
+        var drillButton = unitMcqCount > 0
+          ? '<button type="button" class="exam-btn is-mcq-drill" data-start-lesson-drill="' + lesson.id + '">Practice Unit MCQs (' + unitMcqCount + ') →</button>'
+          : '';
+        var examsHtml = '<div class="lesson-exams-list">' + drillButton + formButtons + '</div>';
 
         return (
           '<article class="lesson-card ' + visual.tone + (isDone ? ' is-completed' : '') + '" data-lesson-card="' + lesson.id + '">' +
@@ -981,7 +1010,7 @@
             '<div class="lesson-resources-grid">' + resourcesHtml + '</div>' +
             '<div class="lesson-divider"></div>' +
             '<div class="lesson-exams-bar">' +
-              '<span class="lesson-exams-label">Self Exam Google Forms</span>' +
+              '<span class="lesson-exams-label">Self Exams &amp; MCQ Drills</span>' +
               examsHtml +
             '</div>' +
           '</article>'
@@ -1091,9 +1120,570 @@
     );
   }
 
+  function stopQuizTimer() {
+    if (mcqQuiz.timerId) {
+      clearInterval(mcqQuiz.timerId);
+      mcqQuiz.timerId = null;
+    }
+  }
+
+  function updateQuizTimerDom() {
+    var timerEl = document.getElementById('quiz-timer-display');
+    if (timerEl) {
+      timerEl.textContent = LOGIC.formatCountdownSeconds(mcqQuiz.remainingSec);
+      timerEl.classList.toggle('is-warning', mcqQuiz.remainingSec <= 300);
+    }
+    var elapsedEl = document.getElementById('quiz-elapsed-display');
+    if (elapsedEl) {
+      elapsedEl.textContent = LOGIC.formatCountdownSeconds(mcqQuiz.elapsedSec);
+    }
+  }
+
+  function startQuizTimer() {
+    stopQuizTimer();
+    if (mcqQuiz.quizMode === 'lesson-drill' && mcqQuiz.drillModeType === 'practice') {
+      return;
+    }
+    mcqQuiz.paused = false;
+    mcqQuiz.timerId = setInterval(function () {
+      if (mcqQuiz.viewMode !== 'running' || mcqQuiz.paused) {
+        return;
+      }
+      mcqQuiz.elapsedSec += 1;
+      if (mcqQuiz.remainingSec > 0) {
+        mcqQuiz.remainingSec -= 1;
+      }
+      updateQuizTimerDom();
+      if (mcqQuiz.remainingSec <= 0) {
+        submitMcqQuiz(true);
+      }
+    }, 1000);
+  }
+
+  function startMcqQuiz(mode, lessonId, drillModeType) {
+    stopQuizTimer();
+    var resolvedMode = mode === 'lesson-drill' ? 'lesson-drill' : 'full-50';
+    var targetLesson = lessonId ? Number(lessonId) : Number(mcqQuiz.selectedLessonId || 1);
+    var drillType = drillModeType || mcqQuiz.drillModeType || 'timed';
+    var questions = LOGIC.buildQuizQuestions(MCQ_BANK, resolvedMode, targetLesson);
+    if (!questions || questions.length === 0) {
+      return;
+    }
+
+    var durationSec = resolvedMode === 'full-50'
+      ? 7200
+      : Math.max(questions.length * 144, 600);
+
+    mcqQuiz.activeTab = 'timed-mcq';
+    mcqQuiz.viewMode = 'running';
+    mcqQuiz.quizMode = resolvedMode;
+    mcqQuiz.selectedLessonId = targetLesson;
+    mcqQuiz.drillModeType = resolvedMode === 'full-50' ? 'timed' : drillType;
+    mcqQuiz.questions = questions;
+    mcqQuiz.currentIndex = 0;
+    mcqQuiz.answers = {};
+    mcqQuiz.flaggedIds = [];
+    mcqQuiz.remainingSec = durationSec;
+    mcqQuiz.totalSec = durationSec;
+    mcqQuiz.elapsedSec = 0;
+    mcqQuiz.paused = false;
+    mcqQuiz.confirmSubmitPending = false;
+    mcqQuiz.reviewFilter = 'all';
+    mcqQuiz.lastScore = null;
+
+    render();
+    if (mcqQuiz.drillModeType !== 'practice') {
+      startQuizTimer();
+    }
+  }
+
+  function submitMcqQuiz(autoSubmitted) {
+    stopQuizTimer();
+    mcqQuiz.paused = false;
+    mcqQuiz.confirmSubmitPending = false;
+    var score = LOGIC.scoreQuizAttempt(mcqQuiz.questions, mcqQuiz.answers);
+    mcqQuiz.lastScore = score;
+    mcqQuiz.viewMode = 'results';
+    mcqQuiz.reviewFilter = 'all';
+
+    var lessonObj = mcqQuiz.quizMode === 'lesson-drill'
+      ? DATA.lessons.find(function (l) { return l.id === mcqQuiz.selectedLessonId; })
+      : null;
+
+    var attemptSummary = {
+      id: 'att-' + Date.now(),
+      mode: mcqQuiz.quizMode,
+      lessonId: mcqQuiz.quizMode === 'lesson-drill' ? mcqQuiz.selectedLessonId : null,
+      title: mcqQuiz.quizMode === 'full-50'
+        ? 'Full 50-MCQ Past Paper Simulation'
+        : (lessonObj ? lessonObj.code + ' Drill' : 'Lesson Drill'),
+      score: score.correctCount,
+      total: score.total,
+      percentage: score.percentage,
+      gradeBand: score.gradeBand,
+      durationSec: mcqQuiz.elapsedSec,
+      autoSubmitted: Boolean(autoSubmitted),
+      completedAt: new Date().toISOString()
+    };
+
+    state.mcqAttempts = LOGIC.recordMcqAttempt(state.mcqAttempts, attemptSummary, 10);
+    STORAGE.saveState({
+      completedIds: state.completedIds,
+      recent: state.recent,
+      theme: state.theme,
+      mcqAttempts: state.mcqAttempts
+    });
+
+    render();
+    var mainEl = document.getElementById('main-content');
+    if (mainEl) mainEl.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function renderMcqLauncherView() {
+    var attempts = state.mcqAttempts || [];
+    var fullAttempts = attempts.filter(function (a) { return a.mode === 'full-50'; });
+    var bestFullPct = fullAttempts.length > 0
+      ? Math.max.apply(null, fullAttempts.map(function (a) { return a.percentage || 0; }))
+      : null;
+
+    var lessonOptionsHtml = DATA.lessons.map(function (lesson) {
+      var count = MCQ_BANK.filter(function (q) { return q.lessonId === lesson.id; }).length;
+      var selected = Number(mcqQuiz.selectedLessonId) === lesson.id ? ' selected' : '';
+      return '<option value="' + lesson.id + '"' + selected + '>' + escapeHtml(lesson.code + ' · ' + lesson.titleSi + ' (' + count + ' MCQs)') + '</option>';
+    }).join('');
+
+    var resumeBannerHtml = '';
+    if (mcqQuiz.questions.length > 0 && mcqQuiz.paused) {
+      var answeredSoFar = Object.keys(mcqQuiz.answers).length;
+      resumeBannerHtml = (
+        '<div class="quiz-resume-bar">' +
+          '<div>' +
+            '<strong>Paused Attempt Ready</strong>' +
+            '<span>' + escapeHtml(answeredSoFar + ' of ' + mcqQuiz.questions.length + ' answered · ' + LOGIC.formatCountdownSeconds(mcqQuiz.remainingSec) + ' remaining') + '</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-quiz-resume="1">Resume Paper →</button>' +
+        '</div>'
+      );
+    }
+
+    var historyRowsHtml = '';
+    if (attempts.length === 0) {
+      historyRowsHtml = (
+        '<div class="empty-state">' +
+          '<h3 class="empty-state-title">No past paper attempts saved yet</h3>' +
+          '<p class="empty-state-copy">Complete the Full 50-MCQ Paper or any Unit Drill to track your A/L Grade progress and weak lessons here.</p>' +
+        '</div>'
+      );
+    } else {
+      historyRowsHtml = '<div class="row-list">' + attempts.slice(0, 6).map(function (att) {
+        var dateLabel = att.completedAt ? String(att.completedAt).slice(0, 10) : '';
+        return (
+          '<div class="list-row">' +
+            '<div class="list-row-left">' +
+              '<div class="list-icon ' + (att.percentage >= 75 ? 'tone-emerald' : att.percentage >= 55 ? 'tone-indigo' : 'tone-amber') + '" aria-hidden="true">' +
+                '<span class="quiz-grade-letter">' + escapeHtml(att.gradeBand || 'S') + '</span>' +
+              '</div>' +
+              '<div>' +
+                '<div class="list-row-title">' + escapeHtml(att.title) + '</div>' +
+                '<div class="list-row-meta tabular">' + escapeHtml(dateLabel + ' · Time ' + LOGIC.formatCountdownSeconds(att.durationSec || 0)) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="list-row-actions">' +
+              '<span class="quiz-score-readout tabular">' + escapeHtml(att.score + '/' + att.total + ' (' + att.percentage + '%)') + '</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('') + '</div>';
+    }
+
+    return (
+      resumeBannerHtml +
+      '<div class="quiz-launcher-grid">' +
+        '<article class="card quiz-hero-card tone-indigo">' +
+          '<div class="lesson-kicker">' +
+            '<span>Part I Past Paper Simulator</span>' +
+            '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+            '<span class="lesson-kicker-muted">50 MCQs · 2 Hours · Lessons 01–12</span>' +
+          '</div>' +
+          '<h3 class="quiz-launcher-title">G.C.E. A/L Economics Timed 50-MCQ Paper</h3>' +
+          '<p class="quiz-launcher-desc">Practice an authentic 50-question Sinhala-medium Economics Part I paper weighted across all 12 syllabus units with 5 options per question, live 120:00 timer, question flagging, lesson breakdown, and full Sinhala answer explanations.</p>' +
+          '<div class="quiz-spec-strip">' +
+            '<div class="quiz-spec-item"><strong class="tabular">50</strong><span>Official Weight MCQs</span></div>' +
+            '<div class="quiz-spec-item"><strong class="tabular">120:00</strong><span>Countdown Timer</span></div>' +
+            '<div class="quiz-spec-item"><strong class="tabular">' + (bestFullPct !== null ? bestFullPct + '%' : '--') + '</strong><span>Best Paper Score</span></div>' +
+          '</div>' +
+          '<div class="quiz-launcher-actions">' +
+            '<button type="button" class="btn btn-primary" data-quiz-start="full-50">Start 50-MCQ Timed Paper →</button>' +
+          '</div>' +
+        '</article>' +
+
+        '<article class="card quiz-drill-card">' +
+          '<div class="lesson-kicker">' +
+            '<span>Focused Unit Practice</span>' +
+            '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+            '<span class="lesson-kicker-muted">Instant Explanations or Timed</span>' +
+          '</div>' +
+          '<h3 class="quiz-launcher-title">Practice by Lesson (01 – 12)</h3>' +
+          '<p class="quiz-launcher-desc">Target a specific Microeconomics, Macroeconomics, Trade, or Sri Lankan Economy unit with instant Sinhala explanations.</p>' +
+          '<div class="form-field">' +
+            '<label for="quiz-drill-lesson" class="form-label">Select Economics Unit</label>' +
+            '<select id="quiz-drill-lesson" class="form-select" data-quiz-select-lesson="1">' + lessonOptionsHtml + '</select>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<span class="form-label">Feedback Mode</span>' +
+            '<div class="filter-tabs" role="radiogroup" aria-label="Unit drill feedback mode">' +
+              '<button type="button" class="filter-tab ' + (mcqQuiz.drillModeType === 'practice' ? 'is-active' : '') + '" data-quiz-drill-type="practice">Instant Explanations</button>' +
+              '<button type="button" class="filter-tab ' + (mcqQuiz.drillModeType !== 'practice' ? 'is-active' : '') + '" data-quiz-drill-type="timed">Timed Drill</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="quiz-launcher-actions">' +
+            '<button type="button" class="btn btn-secondary" data-quiz-start="lesson-drill">Start Unit Drill →</button>' +
+          '</div>' +
+        '</article>' +
+      '</div>' +
+
+      '<div class="card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Recent MCQ Attempts</h3>' +
+            '<p class="card-subtitle">Saved locally on your device so you can track exam readiness across revisions.</p>' +
+          '</div>' +
+          (attempts.length > 0 ? '<span class="meta-tag tabular">' + attempts.length + ' Recorded</span>' : '') +
+        '</div>' +
+        historyRowsHtml +
+      '</div>'
+    );
+  }
+
+  function renderMcqRunningView() {
+    var questions = mcqQuiz.questions;
+    var q = questions[mcqQuiz.currentIndex];
+    if (!q) {
+      mcqQuiz.viewMode = 'launcher';
+      return renderMcqLauncherView();
+    }
+
+    var lesson = DATA.lessons.find(function (l) { return l.id === q.lessonId; });
+    var lessonCode = lesson ? lesson.code : 'LESSON ' + q.lessonId;
+    var chosenIndex = mcqQuiz.answers[q.id];
+    var hasChosen = typeof chosenIndex === 'number';
+    var isFlagged = mcqQuiz.flaggedIds.indexOf(q.id) !== -1;
+    var isInstantPractice = mcqQuiz.drillModeType === 'practice';
+    var answeredCount = Object.keys(mcqQuiz.answers).length;
+    var unansweredCount = Math.max(0, questions.length - answeredCount);
+
+    var optionsHtml = q.optionsSi.map(function (optText, idx) {
+      var isSelected = chosenIndex === idx;
+      var stateCls = '';
+      var outcomeTag = '';
+      if (isInstantPractice && hasChosen) {
+        if (idx === q.correctIndex) {
+          stateCls = ' is-correct';
+          outcomeTag = '<span class="quiz-opt-outcome is-correct">✓ Correct</span>';
+        } else if (isSelected && idx !== q.correctIndex) {
+          stateCls = ' is-wrong';
+          outcomeTag = '<span class="quiz-opt-outcome is-wrong">✕ Your Choice</span>';
+        }
+      } else if (isSelected) {
+        stateCls = ' is-selected';
+      }
+
+      return (
+        '<label class="quiz-option-row' + stateCls + '">' +
+          '<input type="radio" class="quiz-option-radio" name="mcq-active-choice" value="' + idx + '" data-quiz-choose="' + idx + '"' + (isSelected ? ' checked' : '') + ' />' +
+          '<span class="quiz-option-num tabular">(' + (idx + 1) + ')</span>' +
+          '<span class="quiz-option-text">' + escapeHtml(optText) + '</span>' +
+          outcomeTag +
+        '</label>'
+      );
+    }).join('');
+
+    var explanationCalloutHtml = '';
+    if (isInstantPractice && hasChosen) {
+      var gotRight = chosenIndex === q.correctIndex;
+      explanationCalloutHtml = (
+        '<div class="quiz-explanation-box ' + (gotRight ? 'is-correct' : 'is-wrong') + '" role="status">' +
+          '<div class="quiz-explanation-head">' +
+            '<strong>' + (gotRight ? '✓ Correct Answer (' + (q.correctIndex + 1) + ')' : '✕ Incorrect · Correct Answer is (' + (q.correctIndex + 1) + ')') + '</strong>' +
+            '<span>' + escapeHtml(lessonCode + ' · ' + q.topic) + '</span>' +
+          '</div>' +
+          '<p class="quiz-explanation-text">' + escapeHtml(q.explanationSi) + '</p>' +
+        '</div>'
+      );
+    }
+
+    var navGridHtml = questions.map(function (item, idx) {
+      var isCur = idx === mcqQuiz.currentIndex;
+      var isAns = typeof mcqQuiz.answers[item.id] === 'number';
+      var isFlg = mcqQuiz.flaggedIds.indexOf(item.id) !== -1;
+      var cls = 'quiz-nav-cell tabular' +
+        (isCur ? ' is-current' : '') +
+        (isAns ? ' is-answered' : '') +
+        (isFlg ? ' is-flagged' : '');
+      var stateText = isCur ? 'Current' : (isFlg ? 'Flagged' : (isAns ? 'Answered' : 'Unanswered'));
+      return (
+        '<button type="button" class="' + cls + '" data-quiz-jump="' + idx + '" aria-label="Question ' + (idx + 1) + ' (' + stateText + ')">' +
+          (idx + 1) +
+        '</button>'
+      );
+    }).join('');
+
+    var timerBadgeHtml = isInstantPractice
+      ? '<span class="quiz-timer-chip is-practice">Practice Mode · Instant Review</span>'
+      : (
+        '<span id="quiz-timer-display" class="quiz-timer-chip tabular' + (mcqQuiz.remainingSec <= 300 ? ' is-warning' : '') + '">' +
+          escapeHtml(LOGIC.formatCountdownSeconds(mcqQuiz.remainingSec)) +
+        '</span>'
+      );
+
+    var confirmBannerHtml = mcqQuiz.confirmSubmitPending
+      ? (
+        '<div class="quiz-confirm-bar" role="alert">' +
+          '<span>You have <strong>' + unansweredCount + '</strong> unanswered question' + (unansweredCount === 1 ? '' : 's') + '. Submit exam now?</span>' +
+          '<div class="quiz-confirm-actions">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-quiz-cancel-submit="1">Keep Working</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-quiz-confirm-submit="1">Confirm &amp; Grade Exam</button>' +
+          '</div>' +
+        '</div>'
+      )
+      : '';
+
+    return (
+      '<div class="quiz-runner-topbar card">' +
+        '<div class="quiz-runner-title-wrap">' +
+          '<div class="quiz-runner-kicker">' + escapeHtml(mcqQuiz.quizMode === 'full-50' ? 'G.C.E. A/L Economics · 50-MCQ Timed Paper' : lessonCode + ' · Unit Practice') + '</div>' +
+          '<div class="quiz-runner-progress tabular">Question ' + (mcqQuiz.currentIndex + 1) + ' of ' + questions.length + ' · ' + answeredCount + ' Answered</div>' +
+        '</div>' +
+        '<div class="quiz-runner-controls">' +
+          timerBadgeHtml +
+          (!isInstantPractice
+            ? '<button type="button" class="btn btn-secondary btn-sm" data-quiz-toggle-pause="1">' + (mcqQuiz.paused ? 'Resume' : 'Pause') + '</button>'
+            : '') +
+          '<button type="button" class="btn btn-ghost btn-sm" data-quiz-exit="1">Exit</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-quiz-submit="1">Submit Exam</button>' +
+        '</div>' +
+      '</div>' +
+      confirmBannerHtml +
+      (mcqQuiz.paused
+        ? (
+          '<div class="card quiz-paused-overlay">' +
+            '<h3>Exam Timer Paused</h3>' +
+            '<p>Take a quick break. Click Resume when you are ready to continue.</p>' +
+            '<button type="button" class="btn btn-primary" data-quiz-toggle-pause="1">Resume Exam →</button>' +
+          '</div>'
+        )
+        : (
+          '<div class="quiz-workspace-grid">' +
+            '<article class="card quiz-stage-card">' +
+              '<div class="quiz-question-head">' +
+                '<div class="lesson-kicker">' +
+                  '<span class="tabular">Question ' + (mcqQuiz.currentIndex + 1) + '</span>' +
+                  '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+                  '<span>' + escapeHtml(lessonCode + ' · ' + q.topic) + '</span>' +
+                  '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+                  '<span class="lesson-kicker-muted">' + escapeHtml(q.difficulty) + '</span>' +
+                '</div>' +
+                '<button type="button" class="btn btn-sm ' + (isFlagged ? 'btn-flag-active' : 'btn-secondary') + '" data-quiz-flag="' + q.id + '">' +
+                  (isFlagged ? '★ Flagged' : '☆ Flag') +
+                '</button>' +
+              '</div>' +
+              '<h3 class="quiz-question-stem">' + escapeHtml(q.questionSi) + '</h3>' +
+              '<div class="quiz-options-list" role="radiogroup" aria-label="Answer choices">' + optionsHtml + '</div>' +
+              explanationCalloutHtml +
+              '<div class="quiz-stage-footer">' +
+                '<div class="quiz-stage-nav-left">' +
+                  '<button type="button" class="btn btn-secondary btn-sm" data-quiz-prev="1"' + (mcqQuiz.currentIndex === 0 ? ' disabled' : '') + '>← Previous</button>' +
+                  (hasChosen ? '<button type="button" class="btn btn-ghost btn-sm" data-quiz-clear-choice="' + q.id + '">Clear Choice</button>' : '') +
+                '</div>' +
+                (mcqQuiz.currentIndex < questions.length - 1
+                  ? '<button type="button" class="btn btn-primary btn-sm" data-quiz-next="1">Next Question →</button>'
+                  : '<button type="button" class="btn btn-primary btn-sm" data-quiz-submit="1">Finish &amp; Submit Exam →</button>') +
+              '</div>' +
+            '</article>' +
+
+            '<aside class="card quiz-navigator-card" aria-label="Question Navigator">' +
+              '<div class="quiz-nav-head">' +
+                '<h3 class="card-title">Question Map</h3>' +
+                '<span class="meta-tag tabular">' + answeredCount + '/' + questions.length + '</span>' +
+              '</div>' +
+              '<div class="quiz-nav-legend">' +
+                '<span><i class="legend-dot is-answered" aria-hidden="true"></i>Answered (' + answeredCount + ')</span>' +
+                '<span><i class="legend-dot is-flagged" aria-hidden="true"></i>Flagged (' + mcqQuiz.flaggedIds.length + ')</span>' +
+                '<span><i class="legend-dot" aria-hidden="true"></i>Left (' + unansweredCount + ')</span>' +
+              '</div>' +
+              '<div class="quiz-nav-grid">' + navGridHtml + '</div>' +
+              '<p class="quiz-shortcut-hint">Tip: Press keys <strong>1–5</strong> to choose an answer, or <strong>← / →</strong> to move between questions.</p>' +
+            '</aside>' +
+          '</div>'
+        )
+      )
+    );
+  }
+
+  function renderMcqResultsView() {
+    var score = mcqQuiz.lastScore || LOGIC.scoreQuizAttempt(mcqQuiz.questions, mcqQuiz.answers);
+    var weakestLesson = score.lessonBreakdown.slice().sort(function (a, b) {
+      return a.percentage - b.percentage;
+    })[0];
+
+    var breakdownRows = score.lessonBreakdown.map(function (row) {
+      var lesson = DATA.lessons.find(function (l) { return l.id === row.lessonId; });
+      var label = lesson ? lesson.code + ' · ' + lesson.titleSi : 'Lesson ' + row.lessonId;
+      var tone = row.percentage >= 75 ? 'tone-emerald' : row.percentage >= 50 ? 'tone-indigo' : 'tone-amber';
+      var shortNote = lesson && lesson.resources && lesson.resources.shortNote && lesson.resources.shortNote.url
+        ? lesson.resources.shortNote.url
+        : (lesson && lesson.resources && lesson.resources.readingBook && lesson.resources.readingBook.url ? lesson.resources.readingBook.url : null);
+
+      return (
+        '<div class="quiz-diag-row">' +
+          '<div class="marks-row ' + tone + '">' +
+            '<div class="marks-row-head">' +
+              '<span class="marks-row-title">' + escapeHtml(label) + '</span>' +
+              '<span class="marks-row-val">' + escapeHtml(row.correct + '/' + row.total + ' (' + row.percentage + '%)') + '</span>' +
+            '</div>' +
+            '<div class="marks-bar-track" aria-hidden="true"><div class="marks-bar-fill" style="width: ' + row.percentage + '%"></div></div>' +
+          '</div>' +
+          '<div class="quiz-diag-actions">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + row.lessonId + '">Drill Unit</button>' +
+            (shortNote
+              ? '<button type="button" class="btn btn-ghost btn-sm" data-preview-url="' + escapeHtml(shortNote) + '" data-preview-title="' + escapeHtml((lesson ? lesson.code : 'Lesson') + ' Revision Note') + '" data-preview-kicker="Revision Note" data-lesson-id="' + row.lessonId + '">Revise PDF</button>'
+              : '') +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var filterCounts = {
+      all: mcqQuiz.questions.length,
+      incorrect: LOGIC.filterReviewQuestions(mcqQuiz.questions, mcqQuiz.answers, mcqQuiz.flaggedIds, 'incorrect').length,
+      flagged: LOGIC.filterReviewQuestions(mcqQuiz.questions, mcqQuiz.answers, mcqQuiz.flaggedIds, 'flagged').length,
+      correct: LOGIC.filterReviewQuestions(mcqQuiz.questions, mcqQuiz.answers, mcqQuiz.flaggedIds, 'correct').length
+    };
+
+    var filterTabsHtml = '<div class="filter-tabs" role="tablist" aria-label="Filter answer review">' + [
+      { id: 'all', label: 'All (' + filterCounts.all + ')' },
+      { id: 'incorrect', label: 'Incorrect (' + filterCounts.incorrect + ')' },
+      { id: 'flagged', label: 'Flagged (' + filterCounts.flagged + ')' },
+      { id: 'correct', label: 'Correct (' + filterCounts.correct + ')' }
+    ].map(function (tab) {
+      var active = mcqQuiz.reviewFilter === tab.id;
+      return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-quiz-review-filter="' + tab.id + '">' + escapeHtml(tab.label) + '</button>';
+    }).join('') + '</div>';
+
+    var filteredQuestions = LOGIC.filterReviewQuestions(mcqQuiz.questions, mcqQuiz.answers, mcqQuiz.flaggedIds, mcqQuiz.reviewFilter);
+    var reviewItemsHtml = filteredQuestions.length === 0
+      ? '<div class="empty-state"><h3 class="empty-state-title">No questions match this filter</h3><p class="empty-state-copy">Switch filter tabs above to review all questions and Sinhala explanations.</p></div>'
+      : filteredQuestions.map(function (q) {
+          var qNumber = mcqQuiz.questions.indexOf(q) + 1;
+          var chosen = mcqQuiz.answers[q.id];
+          var hasChosen = typeof chosen === 'number';
+          var isCorrect = hasChosen && chosen === q.correctIndex;
+          var statusClass = isCorrect ? 'is-emerald' : 'is-amber';
+          var statusLabel = isCorrect ? '✓ Correct' : (hasChosen ? '✕ Incorrect' : '• Unanswered');
+          var lesson = DATA.lessons.find(function (l) { return l.id === q.lessonId; });
+
+          var optsMarkup = q.optionsSi.map(function (opt, idx) {
+            var isRightOpt = idx === q.correctIndex;
+            var isStudentOpt = hasChosen && idx === chosen;
+            var optCls = 'quiz-review-opt' + (isRightOpt ? ' is-right' : (isStudentOpt ? ' is-wrong' : ''));
+            return (
+              '<div class="' + optCls + '">' +
+                '<span class="tabular">(' + (idx + 1) + ')</span> ' +
+                '<span>' + escapeHtml(opt) + '</span>' +
+                (isRightOpt ? ' <strong class="quiz-opt-badge is-right">Correct Answer</strong>' : (isStudentOpt ? ' <strong class="quiz-opt-badge is-wrong">Your Answer</strong>' : '')) +
+              '</div>'
+            );
+          }).join('');
+
+          return (
+            '<article class="card quiz-review-card">' +
+              '<div class="quiz-question-head">' +
+                '<div class="lesson-kicker">' +
+                  '<span class="tabular">Q' + qNumber + '</span>' +
+                  '<span class="lesson-kicker-sep" aria-hidden="true">·</span>' +
+                  '<span>' + escapeHtml((lesson ? lesson.code : 'Lesson ' + q.lessonId) + ' · ' + q.topic) + '</span>' +
+                '</div>' +
+                '<span class="status-text ' + statusClass + '">' + escapeHtml(statusLabel) + '</span>' +
+              '</div>' +
+              '<h4 class="quiz-review-stem">' + escapeHtml(q.questionSi) + '</h4>' +
+              '<div class="quiz-review-options">' + optsMarkup + '</div>' +
+              '<div class="quiz-explanation-box is-neutral">' +
+                '<strong>Sinhala Explanation:</strong> ' + escapeHtml(q.explanationSi) +
+              '</div>' +
+            '</article>'
+          );
+        }).join('');
+
+    return (
+      '<div class="card quiz-results-hero">' +
+        '<div class="quiz-results-top">' +
+          '<div>' +
+            '<div class="lesson-kicker">Exam Result &amp; Diagnostic Report</div>' +
+            '<h3 class="quiz-results-score tabular">' + escapeHtml(score.correctCount + ' / ' + score.total + ' Marks (' + score.percentage + '%)') + '</h3>' +
+            '<p class="quiz-launcher-desc tabular">Estimated A/L Grade: <strong>' + escapeHtml(score.gradeBand) + '</strong> · Correct: ' + score.correctCount + ' · Wrong: ' + score.wrongCount + ' · Unanswered: ' + score.unansweredCount + ' · Time: ' + escapeHtml(LOGIC.formatCountdownSeconds(mcqQuiz.elapsedSec)) + '</p>' +
+          '</div>' +
+          '<div class="quiz-results-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-quiz-start="' + escapeHtml(mcqQuiz.quizMode) + '">Retake Paper →</button>' +
+            (weakestLesson ? '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + weakestLesson.lessonId + '">Practice Weakest Unit</button>' : '') +
+            '<button type="button" class="btn btn-ghost btn-sm" data-quiz-back-launcher="1">Exam Hub</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Lesson-by-Lesson Diagnostic Breakdown</h3>' +
+            '<p class="card-subtitle">Identify which syllabus units need extra revision and open notes directly.</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="quiz-diag-list">' + breakdownRows + '</div>' +
+      '</div>' +
+
+      '<div class="section-header-bar">' +
+        '<div>' +
+          '<h3 class="section-heading">Answer Review &amp; Sinhala Explanations</h3>' +
+          '<p class="section-subheading">Check every question with step-by-step explanations.</p>' +
+        '</div>' +
+        filterTabsHtml +
+      '</div>' +
+      '<div class="lessons-stack">' + reviewItemsHtml + '</div>'
+    );
+  }
+
   function renderSelfExamsSection() {
     var activeLessons = DATA.lessons.filter(function (l) { return l.selfExams.length > 0; });
     var upcomingLessons = DATA.lessons.filter(function (l) { return l.selfExams.length === 0; });
+
+    var topTabsHtml = (
+      '<div class="filter-tabs" role="tablist" aria-label="Exam section tabs">' +
+        '<button type="button" role="tab" aria-selected="' + (mcqQuiz.activeTab === 'timed-mcq') + '" class="filter-tab ' + (mcqQuiz.activeTab === 'timed-mcq' ? 'is-active' : '') + '" data-exam-tab="timed-mcq">Timed 50-MCQ Practice</button>' +
+        '<button type="button" role="tab" aria-selected="' + (mcqQuiz.activeTab === 'google-forms') + '" class="filter-tab ' + (mcqQuiz.activeTab === 'google-forms' ? 'is-active' : '') + '" data-exam-tab="google-forms">Google Form Exams (7)</button>' +
+      '</div>'
+    );
+
+    if (mcqQuiz.activeTab !== 'google-forms') {
+      var bodyHtml = '';
+      if (mcqQuiz.viewMode === 'running') {
+        bodyHtml = renderMcqRunningView();
+      } else if (mcqQuiz.viewMode === 'results') {
+        bodyHtml = renderMcqResultsView();
+      } else {
+        bodyHtml = renderMcqLauncherView();
+      }
+
+      return (
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">50-MCQ Timed Past Paper &amp; Unit Drills</h2>' +
+            '<p class="section-subheading">Built-in Sinhala-medium A/L Economics Part I simulator with explanations, or switch to topic Google Forms.</p>' +
+          '</div>' +
+          topTabsHtml +
+        '</div>' +
+        bodyHtml
+      );
+    }
 
     var activeCards = activeLessons.map(function (lesson) {
       var visual = getUnitVisual(lesson.id);
@@ -1141,7 +1731,7 @@
               '<div class="list-row-meta">' + escapeHtml(lesson.titleEn) + '</div>' +
             '</div>' +
           '</div>' +
-          '<span class="status-text is-amber">Exams Coming Soon</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + lesson.id + '">Practice Unit MCQs →</button>' +
         '</div>'
       );
     }).join('');
@@ -1150,15 +1740,16 @@
       '<div class="section-header-bar">' +
         '<div>' +
           '<h2 class="section-heading">Self Exam Google Forms</h2>' +
-          '<p class="section-subheading">Practice online topic quizzes for Lessons 01, 02, and 03. Additional unit exams are coming soon.</p>' +
+          '<p class="section-subheading">Practice online topic quizzes for Lessons 01, 02, and 03, or drill Lessons 04–12 in the built-in MCQ Arena.</p>' +
         '</div>' +
+        topTabsHtml +
       '</div>' +
       '<div class="lessons-stack">' + activeCards + '</div>' +
       '<div class="card">' +
         '<div class="card-header">' +
           '<div>' +
-            '<h3 class="card-title">Upcoming Self-Exam Schedule</h3>' +
-            '<p class="card-subtitle">Google Form links for Lessons 04 to 12 will be activated here soon.</p>' +
+            '<h3 class="card-title">Lessons 04 – 12 Interactive MCQ Drills</h3>' +
+            '<p class="card-subtitle">Google Forms for Units 4–12 are coming soon — practice their MCQs directly right now.</p>' +
           '</div>' +
         '</div>' +
         '<div class="row-list">' + upcomingRows + '</div>' +
@@ -1359,10 +1950,10 @@
   function apiFetch(url, options) {
     var opts = options || {};
     var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
-    if (recordingSession.token) {
+    if (recordingSession.token && recordingSession.token !== '__cookie__') {
       headers.Authorization = 'Bearer ' + recordingSession.token;
     }
-    return fetch(url, Object.assign({}, opts, { headers: headers })).then(function (res) {
+    return fetch(url, Object.assign({ credentials: 'same-origin' }, opts, { headers: headers })).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
           var fallbackMsg = res.status === 404
@@ -1375,6 +1966,47 @@
         return data;
       });
     });
+  }
+
+  function persistRecordingSession(staySignedIn) {
+    var keep = typeof staySignedIn === 'boolean' ? staySignedIn : recordingSession.staySignedIn;
+    recordingSession.staySignedIn = keep;
+    if (recordingSession.token) {
+      STORAGE.saveRecordingAuth({
+        token: recordingSession.token,
+        user: recordingSession.user,
+        staySignedIn: keep
+      });
+    }
+  }
+
+  function clearPersistedRecordingSession() {
+    recordingSession.token = null;
+    recordingSession.user = null;
+    recordingSession.recordings = [];
+    recordingSession.students = [];
+    recordingSession.activeRecordingId = null;
+    STORAGE.clearRecordingAuth();
+  }
+
+  function restoreRecordingSessionOnBoot() {
+    var savedAuth = STORAGE.loadRecordingAuth();
+    if (savedAuth && savedAuth.token) {
+      recordingSession.token = savedAuth.token;
+      recordingSession.user = savedAuth.user;
+      recordingSession.staySignedIn = savedAuth.staySignedIn !== false;
+      loadRecordingsCatalog();
+      return;
+    }
+    apiFetch('/api/recordings/session', { method: 'GET' })
+      .then(function (res) {
+        if (res && res.authenticated && res.user) {
+          recordingSession.user = res.user;
+          recordingSession.token = '__cookie__';
+          loadRecordingsCatalog();
+        }
+      })
+      .catch(function () {});
   }
 
   function fetchRecordingStatus() {
@@ -1393,16 +2025,36 @@
   }
 
   function loadRecordingsCatalog() {
-    if (!recordingSession.token) return;
+    if (!recordingSession.token && !recordingSession.user) return;
     recordingSession.loading = true;
     render();
-    apiFetch('/api/recordings', { method: 'GET' })
+    var reqHeaders = recordingSession.token && recordingSession.token !== '__cookie__'
+      ? { Authorization: 'Bearer ' + recordingSession.token }
+      : {};
+    fetch('/api/recordings', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, reqHeaders)
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok) {
+            var err = new Error(data && data.error ? data.error : 'Unable to load recordings.');
+            err.status = res.status;
+            throw err;
+          }
+          return data;
+        });
+      })
       .then(function (data) {
         recordingSession.loading = false;
         recordingSession.user = data.user || recordingSession.user;
         recordingSession.recordings = Array.isArray(data.recordings) ? data.recordings : [];
         recordingSession.availableMonths = Array.isArray(data.availableMonths) ? data.availableMonths : [];
         recordingSession.students = Array.isArray(data.students) ? data.students : [];
+        if (recordingSession.token && recordingSession.token !== '__cookie__') {
+          persistRecordingSession(recordingSession.staySignedIn);
+        }
         if (recordingSession.activeRecordingId && !recordingSession.recordings.some(function (r) { return r.id === recordingSession.activeRecordingId && r.unlocked; })) {
           recordingSession.activeRecordingId = null;
         }
@@ -1411,12 +2063,11 @@
       .catch(function (err) {
         recordingSession.loading = false;
         if (err && err.status === 401) {
-          recordingSession.token = null;
-          recordingSession.user = null;
-          recordingSession.recordings = [];
-          recordingSession.activeRecordingId = null;
+          clearPersistedRecordingSession();
+          recordingSession.error = 'Session expired. Please log in again.';
+        } else {
+          recordingSession.error = err ? err.message : 'Unable to load recordings.';
         }
-        recordingSession.error = err ? err.message : 'Unable to load recordings.';
         render();
       });
   }
@@ -1497,12 +2148,15 @@
                 renderPasswordInput('rec-login-password', 'password', 'Enter your password', 'current-password') +
               '</div>' +
               '<div class="rec-auth-footer-row">' +
+                '<label class="rec-stay-signed-in"><input type="checkbox" name="staySignedIn" value="1" checked /> Keep me logged in (30 days)</label>' +
                 '<button type="button" class="rec-text-link" data-rec-student-reset="open">Forgot Password?</button>' +
-                '<button type="button" class="rec-text-link is-muted" data-rec-auth-tab="register">New student? Register</button>' +
               '</div>' +
               '<button type="submit" class="btn btn-primary btn-full">' +
                 (recordingSession.loading ? 'Signing In...' : 'Login to Watch Recordings →') +
               '</button>' +
+              '<div class="rec-auth-footer-row">' +
+                '<button type="button" class="rec-text-link is-muted" data-rec-auth-tab="register">New student? Register</button>' +
+              '</div>' +
               '<p class="rec-auth-hint">Teacher account? Sign in here with <strong>072 942 9295</strong> or <strong>071 342 9295</strong> and your Teacher Admin passcode, or switch to the <strong>Teacher Admin</strong> tab.</p>' +
             '</form>'
           );
@@ -1610,6 +2264,7 @@
                 renderPasswordInput('rec-admin-password', 'password', 'Enter Teacher Admin passcode', 'current-password') +
               '</div>' +
               '<div class="rec-auth-footer-row">' +
+                '<label class="rec-stay-signed-in"><input type="checkbox" name="staySignedIn" value="1" checked /> Keep me logged in (30 days)</label>' +
                 '<button type="button" class="rec-text-link" data-rec-admin-reset="open">Forgot Passcode?</button>' +
               '</div>' +
               '<button type="submit" class="btn btn-primary btn-full">' +
@@ -2150,6 +2805,7 @@
     var saved = STORAGE.loadState();
     state.completedIds = saved.completedIds;
     state.recent = saved.recent;
+    state.mcqAttempts = saved.mcqAttempts || [];
 
     var initialTheme = saved.theme
       ? saved.theme
@@ -2439,11 +3095,7 @@
       }
 
       if (event.target.closest('[data-rec-logout]')) {
-        recordingSession.token = null;
-        recordingSession.user = null;
-        recordingSession.recordings = [];
-        recordingSession.students = [];
-        recordingSession.activeRecordingId = null;
+        clearPersistedRecordingSession();
         recordingSession.issuedResetCode = null;
         recordingSession.issuedRecoveryKey = null;
         recordingSession.studentResetMode = false;
@@ -2453,6 +3105,161 @@
         recordingSession.selectedBatch = 'all';
         recordingSession.error = '';
         recordingSession.successMsg = 'You have been signed out.';
+        fetch('/api/recordings/logout', { method: 'POST', credentials: 'same-origin' }).catch(function () {});
+        render();
+        return;
+      }
+
+      // MCQ Quiz interactive controls
+      var examTabBtn = event.target.closest('[data-exam-tab]');
+      if (examTabBtn) {
+        var nextExamTab = examTabBtn.getAttribute('data-exam-tab');
+        if (mcqQuiz.viewMode === 'running' && mcqQuiz.timerId && nextExamTab !== 'timed-mcq') {
+          stopQuizTimer();
+          mcqQuiz.paused = true;
+        }
+        mcqQuiz.activeTab = nextExamTab;
+        render();
+        return;
+      }
+
+      var drillTypeBtn = event.target.closest('[data-quiz-drill-type]');
+      if (drillTypeBtn) {
+        mcqQuiz.drillModeType = drillTypeBtn.getAttribute('data-quiz-drill-type');
+        render();
+        return;
+      }
+
+      var startQuizBtn = event.target.closest('[data-quiz-start]');
+      if (startQuizBtn) {
+        var qMode = startQuizBtn.getAttribute('data-quiz-start');
+        var selectEl = document.getElementById('quiz-drill-lesson');
+        var chosenLesson = selectEl ? Number(selectEl.value) : mcqQuiz.selectedLessonId;
+        startMcqQuiz(qMode, chosenLesson, mcqQuiz.drillModeType);
+        return;
+      }
+
+      var lessonDrillBtn = event.target.closest('[data-start-lesson-drill]');
+      if (lessonDrillBtn) {
+        var drillLessonId = Number(lessonDrillBtn.getAttribute('data-start-lesson-drill'));
+        navigateTo('self-exams');
+        startMcqQuiz('lesson-drill', drillLessonId, 'practice');
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-resume]')) {
+        if (mcqQuiz.questions.length > 0) {
+          mcqQuiz.activeTab = 'timed-mcq';
+          mcqQuiz.viewMode = 'running';
+          mcqQuiz.paused = false;
+          render();
+          startQuizTimer();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-back-launcher]')) {
+        stopQuizTimer();
+        mcqQuiz.viewMode = 'launcher';
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-exit]')) {
+        stopQuizTimer();
+        mcqQuiz.paused = true;
+        mcqQuiz.confirmSubmitPending = false;
+        mcqQuiz.viewMode = 'launcher';
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-toggle-pause]')) {
+        mcqQuiz.paused = !mcqQuiz.paused;
+        if (mcqQuiz.paused) {
+          stopQuizTimer();
+        } else {
+          startQuizTimer();
+        }
+        render();
+        return;
+      }
+
+      var jumpIdxBtn = event.target.closest('[data-quiz-jump]');
+      if (jumpIdxBtn) {
+        var nextIdx = Number(jumpIdxBtn.getAttribute('data-quiz-jump'));
+        if (nextIdx >= 0 && nextIdx < mcqQuiz.questions.length) {
+          mcqQuiz.currentIndex = nextIdx;
+          mcqQuiz.confirmSubmitPending = false;
+          render();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-prev]')) {
+        if (mcqQuiz.currentIndex > 0) {
+          mcqQuiz.currentIndex -= 1;
+          mcqQuiz.confirmSubmitPending = false;
+          render();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-next]')) {
+        if (mcqQuiz.currentIndex < mcqQuiz.questions.length - 1) {
+          mcqQuiz.currentIndex += 1;
+          mcqQuiz.confirmSubmitPending = false;
+          render();
+        }
+        return;
+      }
+
+      var flagBtn = event.target.closest('[data-quiz-flag]');
+      if (flagBtn) {
+        var flagQId = Number(flagBtn.getAttribute('data-quiz-flag'));
+        var fIdx = mcqQuiz.flaggedIds.indexOf(flagQId);
+        if (fIdx === -1) {
+          mcqQuiz.flaggedIds.push(flagQId);
+        } else {
+          mcqQuiz.flaggedIds.splice(fIdx, 1);
+        }
+        render();
+        return;
+      }
+
+      var clearChoiceBtn = event.target.closest('[data-quiz-clear-choice]');
+      if (clearChoiceBtn) {
+        var clearQId = Number(clearChoiceBtn.getAttribute('data-quiz-clear-choice'));
+        delete mcqQuiz.answers[clearQId];
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-submit]')) {
+        var totalAnswered = Object.keys(mcqQuiz.answers).length;
+        if (totalAnswered < mcqQuiz.questions.length && !mcqQuiz.confirmSubmitPending) {
+          mcqQuiz.confirmSubmitPending = true;
+          render();
+          return;
+        }
+        submitMcqQuiz(false);
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-cancel-submit]')) {
+        mcqQuiz.confirmSubmitPending = false;
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-quiz-confirm-submit]')) {
+        submitMcqQuiz(false);
+        return;
+      }
+
+      var revFilterBtn = event.target.closest('[data-quiz-review-filter]');
+      if (revFilterBtn) {
+        mcqQuiz.reviewFilter = revFilterBtn.getAttribute('data-quiz-review-filter');
         render();
         return;
       }
@@ -2545,19 +3352,22 @@
       recordingSession.successMsg = '';
 
       if (form.id === 'rec-login-form') {
+        var loginStay = formData.get('staySignedIn') === '1';
         recordingSession.loading = true;
         render();
         apiFetch('/api/recordings/login', {
           method: 'POST',
           body: JSON.stringify({
             phone: String(formData.get('phone') || ''),
-            password: String(formData.get('password') || '')
+            password: String(formData.get('password') || ''),
+            staySignedIn: loginStay
           })
         })
           .then(function (data) {
             recordingSession.token = data.token;
             recordingSession.user = data.user;
             recordingSession.loading = false;
+            persistRecordingSession(loginStay);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2592,6 +3402,7 @@
             recordingSession.studentResetMode = false;
             recordingSession.loading = false;
             recordingSession.successMsg = 'Password updated! Welcome back to RECORDING.';
+            persistRecordingSession(true);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2611,7 +3422,8 @@
             name: String(formData.get('name') || ''),
             phone: String(formData.get('phone') || ''),
             batch: String(formData.get('batch') || '2027'),
-            password: String(formData.get('password') || '')
+            password: String(formData.get('password') || ''),
+            staySignedIn: true
           })
         })
           .then(function (data) {
@@ -2619,6 +3431,7 @@
             recordingSession.user = data.user;
             recordingSession.loading = false;
             recordingSession.successMsg = 'Account created. Welcome to RECORDING!';
+            persistRecordingSession(true);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2651,6 +3464,7 @@
             recordingSession.issuedRecoveryKey = data.recoveryKey || null;
             recordingSession.loading = false;
             recordingSession.successMsg = 'Teacher Admin passcode claimed. Save your Recovery Key below.';
+            persistRecordingSession(true);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2662,17 +3476,22 @@
       }
 
       if (form.id === 'rec-admin-login-form') {
+        var adminStay = formData.get('staySignedIn') === '1';
         recordingSession.loading = true;
         render();
         apiFetch('/api/admin/login', {
           method: 'POST',
-          body: JSON.stringify({ password: String(formData.get('password') || '') })
+          body: JSON.stringify({
+            password: String(formData.get('password') || ''),
+            staySignedIn: adminStay
+          })
         })
           .then(function (data) {
             recordingSession.token = data.token;
             recordingSession.user = data.user;
             recordingSession.loading = false;
             recordingSession.successMsg = 'Signed in as Teacher Admin.';
+            persistRecordingSession(adminStay);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2709,6 +3528,7 @@
             recordingSession.issuedRecoveryKey = data.recoveryKey || null;
             recordingSession.loading = false;
             recordingSession.successMsg = 'Teacher Admin passcode updated! Save your rotated Recovery Key below.';
+            persistRecordingSession(true);
             loadRecordingsCatalog();
           })
           .catch(function (err) {
@@ -2799,6 +3619,25 @@
       }
     });
 
+    // Main content change delegation (radio options & unit drill select)
+    document.getElementById('main-content').addEventListener('change', function (event) {
+      var radioChoice = event.target.closest('[data-quiz-choose]');
+      if (radioChoice) {
+        var activeQ = mcqQuiz.questions[mcqQuiz.currentIndex];
+        if (activeQ) {
+          mcqQuiz.answers[activeQ.id] = Number(radioChoice.getAttribute('data-quiz-choose'));
+          mcqQuiz.confirmSubmitPending = false;
+          render();
+        }
+        return;
+      }
+
+      var lessonSel = event.target.closest('[data-quiz-select-lesson]');
+      if (lessonSel) {
+        mcqQuiz.selectedLessonId = Number(lessonSel.value || 1);
+      }
+    });
+
     // Preview modal controls
     document.getElementById('preview-close-btn').addEventListener('click', closePreviewModal);
     document.getElementById('preview-modal').addEventListener('click', function (event) {
@@ -2812,7 +3651,7 @@
     document.getElementById('progress-done-btn').addEventListener('click', closeProgressModal);
     document.getElementById('progress-reset-btn').addEventListener('click', function () {
       state.completedIds = [];
-      STORAGE.saveState({ completedIds: [], recent: state.recent, theme: state.theme });
+      STORAGE.saveState({ completedIds: [], recent: state.recent, theme: state.theme, mcqAttempts: state.mcqAttempts });
       renderProgressChecklist();
       render();
     });
@@ -2833,12 +3672,38 @@
         closePreviewModal();
         closeProgressModal();
         closeMobileDrawer();
+        return;
+      }
+      if (state.activeSection === 'self-exams' && mcqQuiz.activeTab === 'timed-mcq' && mcqQuiz.viewMode === 'running' && !mcqQuiz.paused) {
+        var tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : '';
+        if (tag === 'input' && event.target.type !== 'radio') return;
+        if (tag === 'textarea' || tag === 'select') return;
+        if (event.key >= '1' && event.key <= '5') {
+          var q = mcqQuiz.questions[mcqQuiz.currentIndex];
+          if (q) {
+            mcqQuiz.answers[q.id] = Number(event.key) - 1;
+            mcqQuiz.confirmSubmitPending = false;
+            render();
+          }
+        } else if (event.key === 'ArrowRight' && mcqQuiz.currentIndex < mcqQuiz.questions.length - 1) {
+          event.preventDefault();
+          mcqQuiz.currentIndex += 1;
+          render();
+        } else if (event.key === 'ArrowLeft' && mcqQuiz.currentIndex > 0) {
+          event.preventDefault();
+          mcqQuiz.currentIndex -= 1;
+          render();
+        }
       }
     });
 
     window.addEventListener('hashchange', function () {
       var nextSection = LOGIC.resolveInitialSection(window.location.hash, Object.keys(SECTION_META));
       if (nextSection !== state.activeSection) {
+        if (mcqQuiz.viewMode === 'running' && mcqQuiz.timerId) {
+          stopQuizTimer();
+          mcqQuiz.paused = true;
+        }
         state.activeSection = nextSection;
         closeMobileDrawer();
         render();
@@ -2847,6 +3712,7 @@
     });
 
     fetchRecordingStatus();
+    restoreRecordingSessionOnBoot();
     render();
   }
 

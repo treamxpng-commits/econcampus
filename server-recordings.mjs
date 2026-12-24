@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
+const cachedSecretsByDir = new Map();
 
-function getSessionSecret() {
+function getSessionSecret(baseDir) {
   const explicit = typeof process.env.SESSION_SECRET === 'string' ? process.env.SESSION_SECRET.trim() : '';
   if (explicit) {
     return crypto.createHash('sha256').update(explicit).digest();
@@ -13,10 +14,38 @@ function getSessionSecret() {
   if (adminPass) {
     return crypto.createHmac('sha256', 'econ-campus-session-v1').update(adminPass).digest();
   }
+  if (baseDir && cachedSecretsByDir.has(baseDir)) {
+    return cachedSecretsByDir.get(baseDir);
+  }
+  if (baseDir && process.env.VERCEL !== '1') {
+    try {
+      const secretDir = path.join(baseDir, 'server-data');
+      const secretPath = path.join(secretDir, 'session-secret.txt');
+      if (fs.existsSync(secretPath)) {
+        const stored = fs.readFileSync(secretPath, 'utf8').trim();
+        if (stored.length >= 32) {
+          const derived = crypto.createHash('sha256').update(stored).digest();
+          cachedSecretsByDir.set(baseDir, derived);
+          return derived;
+        }
+      } else {
+        fs.mkdirSync(secretDir, { recursive: true });
+        const generated = crypto.randomBytes(32).toString('hex');
+        fs.writeFileSync(secretPath, generated, { encoding: 'utf8', mode: 0o600 });
+        const derived = crypto.createHash('sha256').update(generated).digest();
+        cachedSecretsByDir.set(baseDir, derived);
+        return derived;
+      }
+    } catch (_err) {
+      // Ignore read-only directories in serverless/test environments
+    }
+  }
   return FALLBACK_SESSION_SECRET;
 }
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SESSION_COOKIE_NAME = 'econ_session';
+const SHORT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const LONG_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const RESET_CODE_TTL_MS = 15 * 60 * 1000;
 const MAX_RESET_ATTEMPTS = 5;
 const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000;
@@ -184,25 +213,26 @@ export function normalizeRecoveryKey(raw) {
   return raw.replace(/[\s-]+/g, '').toUpperCase();
 }
 
-export function signSessionToken(payload) {
+export function signSessionToken(payload, options = {}) {
+  const ttlMs = options.staySignedIn === false ? SHORT_SESSION_TTL_MS : LONG_SESSION_TTL_MS;
   const body = {
     sub: payload.sub,
     role: payload.role,
-    exp: Date.now() + SESSION_TTL_MS
+    exp: Date.now() + ttlMs
   };
   const encoded = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret(options.baseDir)).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token) {
+export function verifySessionToken(token, options = {}) {
   if (typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
 
-  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret(options.baseDir)).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig, 'utf8');
   const expectedBuf = Buffer.from(expectedSig, 'utf8');
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -221,6 +251,67 @@ export function verifySessionToken(token) {
   } catch (_err) {
     return null;
   }
+}
+
+function parseCookies(req) {
+  const header = req && req.headers && typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
+  const map = {};
+  if (!header) return map;
+  header.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) return;
+    try {
+      map[key] = decodeURIComponent(val);
+    } catch (_err) {
+      map[key] = val;
+    }
+  });
+  return map;
+}
+
+function buildSessionCookieHeader(token, staySignedIn, req) {
+  const isSecure = Boolean(
+    req &&
+    req.headers &&
+    (String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ||
+      String(req.headers.origin || '').startsWith('https://'))
+  );
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax'
+  ];
+  if (staySignedIn !== false) {
+    parts.push(`Max-Age=${Math.floor(LONG_SESSION_TTL_MS / 1000)}`);
+  }
+  if (isSecure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function buildClearSessionCookieHeader(req) {
+  const isSecure = Boolean(
+    req &&
+    req.headers &&
+    (String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ||
+      String(req.headers.origin || '').startsWith('https://'))
+  );
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0'
+  ];
+  if (isSecure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
 }
 
 const KV_DB_KEY = 'econ_campus:recordings_db_v1';
@@ -382,10 +473,11 @@ export function createRecordingsService(baseDir, options = {}) {
     return false;
   }
 
-  function sendJson(res, statusCode, payload) {
+  function sendJson(res, statusCode, payload, extraHeaders = {}) {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...extraHeaders
     });
     res.end(JSON.stringify(payload));
   }
@@ -447,10 +539,25 @@ export function createRecordingsService(baseDir, options = {}) {
   }
 
   function authenticateRequest(req, db) {
-    const header = req.headers.authorization || '';
-    if (!header.startsWith('Bearer ')) return null;
-    const token = header.slice(7).trim();
-    const session = verifySessionToken(token);
+    const header = req && req.headers && typeof req.headers.authorization === 'string'
+      ? req.headers.authorization
+      : '';
+    let token = '';
+    if (header.startsWith('Bearer ')) {
+      const bearer = header.slice(7).trim();
+      if (bearer && bearer !== '__cookie__') {
+        token = bearer;
+      }
+    }
+    if (!token) {
+      const cookies = parseCookies(req);
+      if (cookies[SESSION_COOKIE_NAME]) {
+        token = cookies[SESSION_COOKIE_NAME];
+      }
+    }
+    if (!token) return null;
+
+    const session = verifySessionToken(token, { baseDir });
     if (!session) return null;
 
     if (session.role === 'admin') {
@@ -559,12 +666,39 @@ export function createRecordingsService(baseDir, options = {}) {
 
       const db = await ensureDbLoaded();
 
+      if (req.method === 'GET' && urlPath === '/api/recordings/session') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 200, { authenticated: false, user: null });
+          return;
+        }
+        sendJson(res, 200, {
+          authenticated: true,
+          user: authUser.role === 'admin'
+            ? { role: 'admin', name: 'Teacher Admin' }
+            : {
+                role: 'student',
+                name: authUser.name,
+                phone: authUser.phone,
+                batch: authUser.batch,
+                paidMonths: authUser.paidMonths
+              }
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/recordings/logout') {
+        sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildClearSessionCookieHeader(req) });
+        return;
+      }
+
       if (req.method === 'POST' && urlPath === '/api/recordings/register') {
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
         const password = typeof body.password === 'string' ? body.password : '';
+        const staySignedIn = body.staySignedIn !== false;
 
         if (!phone) {
           sendJson(res, 400, { error: 'Enter a valid mobile phone number (e.g. 070 644 4353).' });
@@ -606,11 +740,11 @@ export function createRecordingsService(baseDir, options = {}) {
         db.students.push(newStudent);
         await writeDb(db);
 
-        const token = signSessionToken({ sub: phone, role: 'student' });
+        const token = signSessionToken({ sub: phone, role: 'student' }, { staySignedIn, baseDir });
         sendJson(res, 201, {
           token,
           user: sanitizeStudent(newStudent)
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, staySignedIn, req) });
         return;
       }
 
@@ -618,6 +752,7 @@ export function createRecordingsService(baseDir, options = {}) {
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const password = typeof body.password === 'string' ? body.password : '';
+        const staySignedIn = body.staySignedIn !== false;
 
         if (!phone || !password) {
           sendJson(res, 400, { error: 'Enter both your phone number and password.' });
@@ -630,11 +765,11 @@ export function createRecordingsService(baseDir, options = {}) {
             return;
           }
           if (verifyAdminPasscode(db, password)) {
-            const token = signSessionToken({ sub: 'admin', role: 'admin' });
+            const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn, baseDir });
             sendJson(res, 200, {
               token,
               user: { role: 'admin', name: 'Teacher Admin', phone }
-            });
+            }, { 'Set-Cookie': buildSessionCookieHeader(token, staySignedIn, req) });
             return;
           }
           const studentMatch = db.students.find((s) => s.phone === phone);
@@ -650,11 +785,11 @@ export function createRecordingsService(baseDir, options = {}) {
           return;
         }
 
-        const token = signSessionToken({ sub: student.phone, role: 'student' });
+        const token = signSessionToken({ sub: student.phone, role: 'student' }, { staySignedIn, baseDir });
         sendJson(res, 200, {
           token,
           user: sanitizeStudent(student)
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, staySignedIn, req) });
         return;
       }
 
@@ -723,11 +858,11 @@ export function createRecordingsService(baseDir, options = {}) {
         student.passwordUpdatedAt = new Date().toISOString();
         await writeDb(db);
 
-        const token = signSessionToken({ sub: student.phone, role: 'student' });
+        const token = signSessionToken({ sub: student.phone, role: 'student' }, { staySignedIn: true, baseDir });
         sendJson(res, 200, {
           token,
           user: sanitizeStudent(student)
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, true, req) });
         return;
       }
 
@@ -757,12 +892,12 @@ export function createRecordingsService(baseDir, options = {}) {
         };
         await writeDb(db);
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn: true, baseDir });
         sendJson(res, 201, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' },
           recoveryKey
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, true, req) });
         return;
       }
 
@@ -773,6 +908,7 @@ export function createRecordingsService(baseDir, options = {}) {
         }
         const body = await bodyPromise;
         const password = typeof body.password === 'string' ? body.password : '';
+        const staySignedIn = body.staySignedIn !== false;
         if (!password) {
           sendJson(res, 400, { error: 'Enter the Teacher Admin passcode.' });
           return;
@@ -783,11 +919,11 @@ export function createRecordingsService(baseDir, options = {}) {
           return;
         }
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn, baseDir });
         sendJson(res, 200, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' }
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, staySignedIn, req) });
         return;
       }
 
@@ -866,12 +1002,12 @@ export function createRecordingsService(baseDir, options = {}) {
         };
         await writeDb(db);
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' });
+        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn: true, baseDir });
         sendJson(res, 200, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' },
           recoveryKey: nextRecoveryKey
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(token, true, req) });
         return;
       }
 
