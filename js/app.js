@@ -15,7 +15,7 @@
     completedIds: [],
     recent: [],
     mcqAttempts: [],
-    theme: 'light'
+    theme: 'dark'
   };
 
   var SECTION_META = {
@@ -270,55 +270,35 @@
     }
   }
 
-  function applyTheme(theme) {
-    var normalized = LOGIC.normalizeTheme(theme);
-    state.theme = normalized;
-    document.documentElement.setAttribute('data-theme', normalized);
-    document.documentElement.classList.toggle('dark', normalized === 'dark');
+  function applyTheme() {
+    state.theme = 'dark';
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.classList.add('dark');
 
-    var logoSrc = normalized === 'dark'
-      ? 'public/assets/econ-campus-hero-logo.png'
-      : 'public/assets/econ-campus-logo-transparent.png';
     var brandLogoImgs = document.querySelectorAll('.brand-logo-img');
     brandLogoImgs.forEach(function (img) {
-      img.setAttribute('src', logoSrc);
+      img.setAttribute('src', 'public/assets/econ-campus-hero-logo.png');
     });
 
-    var themeButtons = document.querySelectorAll('#theme-switch [data-theme-choice]');
-    themeButtons.forEach(function (btn) {
-      var isSelected = btn.getAttribute('data-theme-choice') === normalized;
-      btn.classList.toggle('is-active', isSelected);
-      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    });
-  }
-
-  var themeTransitionTimer = null;
-
-  function setTheme(theme) {
-    var normalized = LOGIC.normalizeTheme(theme);
-    if (normalized !== state.theme) {
-      document.documentElement.classList.add('theme-transitioning');
-      if (themeTransitionTimer) {
-        clearTimeout(themeTransitionTimer);
-      }
-      themeTransitionTimer = setTimeout(function () {
-        document.documentElement.classList.remove('theme-transitioning');
-      }, 280);
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', '#0B1020');
     }
-    applyTheme(normalized);
-    STORAGE.saveState({
-      completedIds: state.completedIds,
-      recent: state.recent,
-      theme: normalized
-    });
   }
 
   function triggerSectionTransition() {
     var mainEl = document.getElementById('main-content');
-    if (!mainEl) return;
-    mainEl.classList.remove('is-entering');
-    void mainEl.offsetWidth;
-    mainEl.classList.add('is-entering');
+    if (mainEl) {
+      mainEl.classList.remove('is-entering');
+      void mainEl.offsetWidth;
+      mainEl.classList.add('is-entering');
+    }
+    var titlesEl = document.querySelector('.topbar-titles');
+    if (titlesEl) {
+      titlesEl.classList.remove('is-text-switching');
+      void titlesEl.offsetWidth;
+      titlesEl.classList.add('is-text-switching');
+    }
   }
 
   function navigateTo(section) {
@@ -390,199 +370,117 @@
 
   function renderHomePage() {
     var classResults = [
-      {
-        value: '4700+',
-        labelSi: 'සමස්ත A සාමාර්ථ',
-        labelEn: 'Total A Grades',
-        tone: 'tone-amber',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>'
-      },
-      {
-        value: '3+',
-        labelSi: 'දිවයිනේ ප්‍රමුඛ ස්ථාන',
-        labelEn: 'Island Top Ranks',
-        tone: 'tone-indigo',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>'
-      },
-      {
-        value: '11+',
-        labelSi: 'දිස්ත්‍රික් ප්‍රථමයින්',
-        labelEn: 'District 1st Ranks',
-        tone: 'tone-emerald',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>'
-      },
-      {
-        value: '84+',
-        labelSi: 'දිස්ත්‍රික් මුල් 10 අතර',
-        labelEn: 'District Top 10 Ranks',
-        tone: 'tone-violet',
-        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>'
-      }
+      { value: '4,700+', labelSi: 'සමස්ත A සාමාර්ථ', labelEn: 'Total A Grades' },
+      { value: '3+', labelSi: 'දිවයිනේ ප්‍රමුඛ ස්ථාන', labelEn: 'Island Top Ranks' },
+      { value: '11+', labelSi: 'දිස්ත්‍රික් ප්‍රථමයින්', labelEn: 'District 1st Ranks' },
+      { value: '84+', labelSi: 'දිස්ත්‍රික් මුල් 10 අතර', labelEn: 'District Top 10 Ranks' }
     ];
-
-    var portalTiles = [
-      {
-        id: 'live-class',
-        variant: 'portal-live',
-        title: 'Join Live Class',
-        subtitle: 'සජීවී පන්තියට සම්බන්ධ වන්න',
-        navSection: 'class-details',
-        badge: 'LIVE',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="6" y="10" width="52" height="36" rx="8" fill="rgba(255,255,255,0.22)" stroke="#FFFFFF" stroke-width="2.6"/><polygon points="27,21 27,35 40,28" fill="#FFFFFF"/><rect x="21" y="49" width="22" height="4" rx="2" fill="rgba(255,255,255,0.75)"/></svg>'
-      },
-      {
-        id: 'all-lessons',
-        variant: 'portal-lessons',
-        title: 'පාඩම් 12ම A to Z මෙතනින්',
-        subtitle: 'සියලු පාඩම් සම්පූර්ණව',
-        navSection: 'lessons',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M8 15c0-2.5 2-4.5 4.5-4.5H28c2.8 0 4 2 4 4.5v34c-2.5-2.2-5.5-3-9-3H12.5A4.5 4.5 0 0 1 8 41.5V15Z" fill="#FFFFFF" fill-opacity="0.94"/><path d="M56 15c0-2.5-2-4.5-4.5-4.5H36c-2.8 0-4 2-4 4.5v34c2.5-2.2 5.5-3 9-3h10.5A4.5 4.5 0 0 0 56 41.5V15Z" fill="#E0F2FE"/><path d="M14 20h12M14 27h12M14 34h10M38 20h12M38 27h12M38 34h10" stroke="#0284C7" stroke-width="2.4" stroke-linecap="round"/><path d="M39 42h8v14l-4-3.2L39 56V42Z" fill="#FBBF24"/></svg>'
-      },
-      {
-        id: 'timetable',
-        variant: 'portal-timetable',
-        title: 'පන්ති කාලසටහන මෙතනින්',
-        subtitle: '2028 · 2027 · 7teen Timetable',
-        navSection: 'class-details',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="9" y="14" width="46" height="40" rx="8" fill="#FFFFFF" fill-opacity="0.95"/><path d="M9 22a8 8 0 0 1 8-8h30a8 8 0 0 1 8 8v5H9v-5Z" fill="#FACC15"/><rect x="19" y="8" width="5" height="10" rx="2.5" fill="#1E1B4B"/><rect x="40" y="8" width="5" height="10" rx="2.5" fill="#1E1B4B"/><rect x="16" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="28.5" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="41" y="33" width="7" height="6" rx="1.5" fill="#4338CA"/><rect x="16" y="43" width="7" height="6" rx="1.5" fill="#6366F1"/><rect x="28.5" y="43" width="7" height="6" rx="1.5" fill="#6366F1"/></svg>'
-      },
-      {
-        id: 'inquiries',
-        variant: 'portal-inquiries',
-        title: 'පන්ති පිළිබඳ විමසීම්',
-        subtitle: 'Class Inquiries',
-        navSection: 'social-media',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M32 10c13.3 0 24 9.2 24 20.5S45.3 51 32 51c-3.3 0-6.5-.6-9.4-1.7L12 54l3.1-9.4C10.6 40.9 8 36 8 30.5 8 19.2 18.7 10 32 10Z" fill="#FFFFFF" fill-opacity="0.96"/><path d="M26.5 24.5a5.5 5.5 0 0 1 10.6 2c0 3.4-5.1 4.4-5.1 8" stroke="#0D9488" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="40.5" r="2.4" fill="#0D9488"/></svg>'
-      },
-      {
-        id: 'support',
-        variant: 'portal-support',
-        title: 'සිසු විමසුම් / ප්‍රශ්න හා ගැටලු',
-        subtitle: 'Student Support',
-        scrollTarget: 'home-faq-section',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M26 12c11 0 19.5 7.4 19.5 16.5S37 45 26 45c-2.6 0-5.1-.4-7.4-1.3L10 47.5l2.5-7.4C8.8 37.1 6.5 33 6.5 28.5 6.5 19.4 15 12 26 12Z" fill="#FFFFFF" fill-opacity="0.95"/><circle cx="19" cy="28.5" r="2.3" fill="#DB2777"/><circle cx="26" cy="28.5" r="2.3" fill="#DB2777"/><circle cx="33" cy="28.5" r="2.3" fill="#DB2777"/><path d="M40 27c8.2 0 15 5.4 15 12.2 0 3.3-1.6 6.2-4.2 8.4l1.9 5.6-6.5-2.8c-1.9.6-4 .9-6.2.9-6.8 0-12.5-3.6-14.3-8.6" fill="#FBCFE8" fill-opacity="0.88"/></svg>'
-      },
-      {
-        id: 'facilities',
-        variant: 'portal-facilities',
-        title: 'සියලුම පහසුකම්',
-        subtitle: 'All Facilities',
-        navSection: 'dashboard',
-        icon: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M8 18a6 6 0 0 1 6-6h13l5 6h18a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V18Z" fill="#FDE68A"/><path d="M12 24h44a4 4 0 0 1 3.9 4.9l-4 17A6 6 0 0 1 50 52H14a6 6 0 0 1-6-6V28a4 4 0 0 1 4-4Z" fill="#FBBF24"/></svg>'
-      }
-    ];
-
-    var portalTilesHtml = portalTiles.map(function (tile) {
-      var targetAttr = tile.navSection
-        ? 'data-nav-section="' + escapeHtml(tile.navSection) + '"'
-        : 'data-scroll-target="' + escapeHtml(tile.scrollTarget) + '"';
-      var liveBadge = tile.badge
-        ? '<span class="portal-live-tag">' + escapeHtml(tile.badge) + '</span>'
-        : '';
-
-      return (
-        '<button type="button" class="portal-tile ' + tile.variant + '" ' + targetAttr + '>' +
-          '<span class="portal-tile-visual">' +
-            tile.icon +
-            liveBadge +
-          '</span>' +
-          '<span class="portal-tile-copy">' +
-            '<span class="portal-tile-title">' + escapeHtml(tile.title) + '</span>' +
-            '<span class="portal-tile-sub">' + escapeHtml(tile.subtitle) + '</span>' +
-          '</span>' +
-          '<span class="portal-tile-arrow" aria-hidden="true">' +
-            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>' +
-          '</span>' +
-        '</button>'
-      );
-    }).join('');
 
     var resultsHtml = classResults.map(function (item) {
       return (
-        '<div class="result-card ' + item.tone + '">' +
-          '<div class="result-card-top">' +
-            '<div class="result-number">' + escapeHtml(item.value) + '</div>' +
-            '<div class="result-icon-badge ' + item.tone + '" aria-hidden="true">' + item.svg + '</div>' +
-          '</div>' +
-          '<div class="result-label-si">' + escapeHtml(item.labelSi) + '</div>' +
-          '<div class="result-label-en">' + escapeHtml(item.labelEn) + '</div>' +
+        '<div class="studio-result-cell">' +
+          '<div class="studio-result-value tabular">' + escapeHtml(item.value) + '</div>' +
+          '<div class="studio-result-si">' + escapeHtml(item.labelSi) + '</div>' +
+          '<div class="studio-result-en">' + escapeHtml(item.labelEn) + '</div>' +
         '</div>'
       );
     }).join('');
 
+    var quickCore = [
+      {
+        navSection: 'reading-books',
+        title: 'Reading Books',
+        meta: 'පාඩම් පෙළපොත් · PDFs',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>'
+      },
+      {
+        navSection: 'short-notes',
+        title: 'Short Notes',
+        meta: 'කෙටි සටහන් · Fast Review',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>'
+      },
+      {
+        navSection: 'mcq-answers',
+        title: 'MCQ & Answers',
+        meta: 'විවරණ සහිත MCQ · 2025',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>'
+      },
+      {
+        navSection: 'past-papers',
+        title: 'Past Papers',
+        meta: 'ජාතික හා පළාත් ප්‍රශ්න පත්‍ර',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>'
+      }
+    ];
+
+    var quickCoreHtml = quickCore.map(function (item) {
+      return (
+        '<button type="button" class="studio-quick-card" data-nav-section="' + escapeHtml(item.navSection) + '">' +
+          '<span class="studio-quick-icon">' + item.svg + '</span>' +
+          '<span class="studio-quick-copy">' +
+            '<span class="studio-quick-title">' + escapeHtml(item.title) + '</span>' +
+            '<span class="studio-quick-meta">' + escapeHtml(item.meta) + '</span>' +
+          '</span>' +
+          '<span class="studio-quick-arrow" aria-hidden="true">→</span>' +
+        '</button>'
+      );
+    }).join('');
+
     return (
-      '<div class="home-showcase-wrap">' +
-        '<section class="hero-banner hero-banner-home hero-showcase">' +
-          '<div class="hero-copy">' +
-            '<div class="hero-logo-stack">' +
-              '<img src="public/assets/econ-campus-hero-logo.png" alt="ECON Campus — Yosantha Pradeep Rajaguru" class="hero-logo-img" />' +
+      '<section class="studio-hero" aria-label="ECON CAMPUS Introduction">' +
+        '<div class="studio-hero-grid-bg" aria-hidden="true"></div>' +
+        '<div class="studio-hero-inner">' +
+          '<div class="studio-hero-copy">' +
+            '<div class="studio-hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
+            '<h2 class="studio-hero-title">ECON CAMPUS <span class="studio-hero-byline">by Yosantha Rajaguru</span></h2>' +
+            '<div class="studio-hero-actions">' +
+              '<button type="button" class="studio-btn-secondary" data-nav-section="recording">' +
+                '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>' +
+                '<span>Student Recording Login</span>' +
+              '</button>' +
             '</div>' +
-            '<div class="hero-kicker">G.C.E. Advanced Level Economics · Sinhala Medium</div>' +
-            '<h2 class="hero-title">ECON CAMPUS<span class="hero-byline">BY YOSANTHA RAJAGURU</span></h2>' +
-            '<div class="hero-actions">' +
-              '<button type="button" class="btn btn-hero-white" data-nav-section="lessons">Browse 12 Lessons →</button>' +
-              '<button type="button" class="btn btn-hero-glass" data-preview-syllabus="1">Full Syllabus PDF</button>' +
+            '<div class="studio-hero-dock" aria-label="Quick Links">' +
+              '<button type="button" class="studio-dock-item" data-nav-section="lessons">' +
+                '<span class="studio-dock-title">12 Lessons</span>' +
+                '<span class="studio-dock-meta">Units 01 – 12 <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
+              '</button>' +
+              '<button type="button" class="studio-dock-item" data-preview-syllabus="1">' +
+                '<span class="studio-dock-title">Full Syllabus</span>' +
+                '<span class="studio-dock-meta">Official PDF <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
+              '</button>' +
+              '<button type="button" class="studio-dock-item" data-nav-section="class-details">' +
+                '<span class="studio-dock-title">Zoom Timetable</span>' +
+                '<span class="studio-dock-meta">Class schedule <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
+              '</button>' +
+              '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="studio-dock-item studio-dock-wa">' +
+                '<span class="studio-dock-title">WhatsApp</span>' +
+                '<span class="studio-dock-meta tabular">070 644 4353 <span class="studio-dock-arrow" aria-hidden="true">↗</span></span>' +
+              '</a>' +
             '</div>' +
           '</div>' +
-          '<div class="hero-media">' +
-            '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="hero-teacher-photo" />' +
-          '</div>' +
-          '<svg class="hero-bottom-wave" viewBox="0 0 1440 84" preserveAspectRatio="none" aria-hidden="true">' +
-            '<path class="hero-wave-glow" d="M0,36 C380,82 1040,-4 1440,34 L1440,84 L0,84 Z"></path>' +
-            '<path class="hero-wave-fill" d="M0,52 C380,88 1040,12 1440,46 L1440,84 L0,84 Z"></path>' +
-          '</svg>' +
-        '</section>' +
-
-        '<section class="portal-sheet" aria-label="Quick Access Student Portal">' +
-          '<header class="portal-sheet-head">' +
-            '<h2 class="portal-headline">ඔබට අවශ්‍ය සියල්ල <span class="portal-underline-wrap">එකම තැනකින්!' +
-              '<svg class="portal-brush-underline" viewBox="0 0 260 18" preserveAspectRatio="none" aria-hidden="true">' +
-                '<path d="M4,11 C75,4 185,5 256,10" stroke="#FBBF24" stroke-width="5.5" stroke-linecap="round" fill="none"/>' +
-              '</svg>' +
-            '</span></h2>' +
-            '<div class="portal-kicker-row">' +
-              '<span class="portal-kicker-line" aria-hidden="true"></span>' +
-              '<span class="portal-kicker-text">QUICK ACCESS <span aria-hidden="true">|</span> STUDENT PORTAL</span>' +
-              '<span class="portal-kicker-line" aria-hidden="true"></span>' +
-            '</div>' +
-          '</header>' +
-
-          '<div class="portal-grid">' + portalTilesHtml + '</div>' +
-
-          '<div class="portal-recording-bar">' +
-            '<div class="portal-recording-copy">' +
-              '<strong>Missed a Live Zoom Session?</strong>' +
-              '<span>Watch paid class recordings organized month-wise with your student login.</span>' +
-            '</div>' +
-            '<button type="button" class="btn btn-primary btn-sm" data-nav-section="recording">Open RECORDING Portal →</button>' +
-          '</div>' +
-        '</section>' +
-      '</div>' +
-
-      '<section class="results-section" aria-label="Decade of Class Results">' +
-        '<div class="section-header-bar">' +
-          '<div>' +
-            '<h2 class="section-heading">දශකයක් තුළ ගොඩනැගූ ප්‍රතිඵල ඉතිහාසය</h2>' +
-            '<p class="section-subheading">A Decade of Proven G.C.E. Advanced Level Economics Results</p>' +
+          '<div class="studio-hero-media">' +
+            '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="studio-hero-photo" />' +
           '</div>' +
         '</div>' +
-        '<div class="results-grid">' + resultsHtml + '</div>' +
       '</section>' +
 
-      '<section class="home-preview-section" aria-label="Teacher Profile">' +
-        renderTeacherDetailsSection(true) +
+      '<section class="studio-results-strip" aria-label="Decade of Class Results">' +
+        resultsHtml +
       '</section>' +
 
-      '<section class="home-preview-section" aria-label="Online Class Timetable">' +
-        renderClassDetailsSection(true) +
+      '<section class="home-preview-section studio-quick-section" aria-label="Core Study Library">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Study Library</h2>' +
+            '<p class="section-subheading">Direct access to Sinhala-medium textbooks, condensed notes, past MCQ collections, and archives.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="dashboard">Open Dashboard →</button>' +
+        '</div>' +
+        '<div class="studio-quick-grid">' + quickCoreHtml + '</div>' +
       '</section>' +
 
       '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
         renderSocialMediaSection(true) +
-      '</section>' +
-
-      '<section class="home-preview-section faq-section" id="home-faq-section" aria-label="Frequently Asked Questions">' +
-        renderFaqSection() +
       '</section>'
     );
   }
@@ -829,51 +727,6 @@
     }).join('') + '</div>';
 
     return (
-      '<div class="overview-band">' +
-        '<section class="kpi-grid" aria-label="Curriculum Overview">' +
-          '<div class="kpi-card tone-indigo">' +
-            '<div>' +
-              '<div class="kpi-label">Curriculum Units</div>' +
-              '<div class="kpi-value" data-testid="kpi-total-lessons">' + stats.totalLessons + '</div>' +
-              '<div class="kpi-meta">Lesson 01 – Lesson 12</div>' +
-            '</div>' +
-            '<div class="kpi-icon-box tone-indigo" aria-hidden="true">' +
-              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>' +
-            '</div>' +
-          '</div>' +
-          '<div class="kpi-card tone-blue">' +
-            '<div>' +
-              '<div class="kpi-label">Study Documents</div>' +
-              '<div class="kpi-value" data-testid="kpi-resources">' + (stats.availableDocuments + 1) + '</div>' +
-              '<div class="kpi-meta">Books, Papers &amp; Notes</div>' +
-            '</div>' +
-            '<div class="kpi-icon-box tone-blue" aria-hidden="true">' +
-              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>' +
-            '</div>' +
-          '</div>' +
-          '<div class="kpi-card tone-amber">' +
-            '<div>' +
-              '<div class="kpi-label">Practice Exams</div>' +
-              '<div class="kpi-value">' + MCQ_BANK.length + ' MCQs</div>' +
-              '<div class="kpi-meta">' + (state.mcqAttempts.length > 0 ? 'Best Score: ' + Math.max.apply(null, state.mcqAttempts.map(function (a) { return a.percentage || 0; })) + '%' : 'Timed Paper · ' + stats.availableForms + ' Forms') + '</div>' +
-            '</div>' +
-            '<div class="kpi-icon-box tone-amber" aria-hidden="true">' +
-              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
-            '</div>' +
-          '</div>' +
-          '<div class="kpi-card tone-emerald">' +
-            '<div>' +
-              '<div class="kpi-label">Completed Units</div>' +
-              '<div class="kpi-value" data-testid="kpi-progress-pct">' + stats.progressPercent + '%</div>' +
-              '<div class="kpi-meta">' + stats.completedCount + ' of ' + stats.totalLessons + ' completed</div>' +
-            '</div>' +
-            '<div class="kpi-icon-box tone-emerald" aria-hidden="true">' +
-              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>' +
-            '</div>' +
-          '</div>' +
-        '</section>' +
-      '</div>' +
-
       '<section class="curriculum-section" aria-label="All 12 Economics Lessons">' +
         '<div class="section-header-bar">' +
           '<div>' +
@@ -1820,6 +1673,9 @@
             '</div>' +
           '</div>' +
           '<div class="timetable-body">' + sectionsHtml + '</div>' +
+          '<div class="timetable-card-footer">' +
+            '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm btn-full">WhatsApp 070 644 4353 ↗</a>' +
+          '</div>' +
         '</article>'
       );
     }).join('');
@@ -1910,6 +1766,59 @@
       globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>'
     };
 
+    if (isHomePreview) {
+      var compactHtml = social.channels.map(function (ch) {
+        var iconSvg = icons[ch.icon] || icons.globe;
+        var primaryAct = (ch.actions || [])[0] || { url: '#', external: false };
+        var secondaryAct = (ch.actions || [])[1] || null;
+        var extAttrs = primaryAct.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+
+        if (secondaryAct) {
+          var isSirHotline = ch.id === 'whatsapp-sir';
+          var subLinksHtml = isSirHotline
+            ? '<div class="social-compact-sublinks">' +
+                '<a href="' + escapeHtml(primaryAct.url) + '" target="_blank" rel="noopener noreferrer" class="social-compact-inline tabular">' + escapeHtml(primaryAct.label) + '</a>' +
+                '<span class="social-compact-sep" aria-hidden="true">·</span>' +
+                '<a href="' + escapeHtml(secondaryAct.url) + '" target="_blank" rel="noopener noreferrer" class="social-compact-inline tabular">' + escapeHtml(secondaryAct.label) + '</a>' +
+              '</div>'
+            : '<div class="social-compact-sublinks">' +
+                '<a href="' + escapeHtml(primaryAct.url) + '"' + extAttrs + ' class="social-compact-inline tabular">' + escapeHtml(ch.handle) + ' ↗</a>' +
+                '<span class="social-compact-sep" aria-hidden="true">·</span>' +
+                '<a href="' + escapeHtml(secondaryAct.url) + '" class="social-compact-inline is-muted">' + escapeHtml(secondaryAct.label) + '</a>' +
+              '</div>';
+
+          return (
+            '<div class="social-compact-item">' +
+              '<span class="info-tile-badge social-compact-badge ' + escapeHtml(ch.tone || 'tone-indigo') + '" aria-hidden="true">' + iconSvg + '</span>' +
+              '<div class="social-compact-text">' +
+                '<span class="social-compact-name">' + escapeHtml(ch.platform) + '</span>' +
+                subLinksHtml +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        return (
+          '<a href="' + escapeHtml(primaryAct.url) + '"' + extAttrs + ' class="social-compact-item social-compact-link">' +
+            '<span class="info-tile-badge social-compact-badge ' + escapeHtml(ch.tone || 'tone-indigo') + '" aria-hidden="true">' + iconSvg + '</span>' +
+            '<span class="social-compact-text">' +
+              '<span class="social-compact-name">' + escapeHtml(ch.platform) + '</span>' +
+              '<span class="social-compact-handle tabular">' + escapeHtml(ch.handle) + '</span>' +
+            '</span>' +
+            '<span class="social-compact-arrow" aria-hidden="true">↗</span>' +
+          '</a>'
+        );
+      }).join('');
+
+      return (
+        '<div class="section-header-bar social-compact-header">' +
+          '<h2 class="section-heading">' + escapeHtml(social.title) + '</h2>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="social-media">All Channels →</button>' +
+        '</div>' +
+        '<div class="social-compact-grid">' + compactHtml + '</div>'
+      );
+    }
+
     var cardsHtml = social.channels.map(function (ch) {
       var iconSvg = icons[ch.icon] || icons.globe;
       var actionsHtml = (ch.actions || []).map(function (act) {
@@ -1931,17 +1840,13 @@
       );
     }).join('');
 
-    var rightHeaderEl = isHomePreview
-      ? '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="social-media">Open Channels Page →</button>'
-      : '<span class="status-text is-emerald">Official Channels Active</span>';
-
     return (
       '<div class="section-header-bar">' +
         '<div>' +
           '<h2 class="section-heading">' + escapeHtml(social.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(social.description) + '</p>' +
         '</div>' +
-        rightHeaderEl +
+        '<span class="status-text is-emerald">Official Channels Active</span>' +
       '</div>' +
       '<div class="social-grid">' + cardsHtml + '</div>'
     );
@@ -2725,11 +2630,6 @@
     document.getElementById('topbar-title').textContent = meta.title;
     document.getElementById('topbar-subtitle').textContent = meta.subtitle;
 
-    var primaryBtn = document.getElementById('topbar-primary-btn');
-    if (primaryBtn) {
-      primaryBtn.textContent = isHome ? 'Enter Learning Hub →' : 'All Lessons';
-    }
-
     // Update active sidebar link
     var navButtons = document.querySelectorAll('.nav-item[data-section]');
     navButtons.forEach(function (btn) {
@@ -2807,10 +2707,7 @@
     state.recent = saved.recent;
     state.mcqAttempts = saved.mcqAttempts || [];
 
-    var initialTheme = saved.theme
-      ? saved.theme
-      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    applyTheme(initialTheme);
+    applyTheme();
 
     state.activeSection = LOGIC.resolveInitialSection(window.location.hash, Object.keys(SECTION_META));
 
@@ -2847,21 +2744,7 @@
       });
     }
 
-    // Topbar buttons, theme switcher & search
-    var themeSwitchEl = document.getElementById('theme-switch');
-    if (themeSwitchEl) {
-      themeSwitchEl.addEventListener('click', function (event) {
-        var btn = event.target.closest('[data-theme-choice]');
-        if (btn) {
-          setTheme(btn.getAttribute('data-theme-choice'));
-        }
-      });
-    }
-
-    document.getElementById('topbar-primary-btn').addEventListener('click', function () {
-      navigateTo(state.activeSection === 'home' ? 'dashboard' : 'lessons');
-    });
-
+    // Topbar search
     document.getElementById('global-search').addEventListener('input', function (event) {
       state.searchQuery = event.target.value;
       if (state.activeSection !== 'lessons') {
@@ -2869,6 +2752,19 @@
       }
       render();
     });
+
+    var mobileSearchBtn = document.getElementById('mobile-search-btn');
+    var topbarEl = document.querySelector('.topbar');
+    if (mobileSearchBtn && topbarEl) {
+      mobileSearchBtn.addEventListener('click', function () {
+        var open = topbarEl.classList.toggle('is-search-open');
+        mobileSearchBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+          var searchInput = document.getElementById('global-search');
+          if (searchInput) searchInput.focus();
+        }
+      });
+    }
 
     // Mobile drawer controls
     document.getElementById('mobile-menu-btn').addEventListener('click', openMobileDrawer);
@@ -3714,6 +3610,7 @@
     fetchRecordingStatus();
     restoreRecordingSessionOnBoot();
     render();
+    triggerSectionTransition();
   }
 
   document.addEventListener('DOMContentLoaded', init);
