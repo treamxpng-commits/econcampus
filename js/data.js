@@ -415,6 +415,18 @@
         subtitle: 'Provincial Term Test & Pilot Examination Papers',
         description: 'Western, Central, Southern, North Western, and other provincial term papers will be added to this archive.',
         items: []
+      },
+      govQuestionsAnswers: {
+        title: 'රජයේ ප්‍රශ්න හා පිළිතුරු',
+        subtitle: 'Government Questions & Answers · G.C.E. A/L Economics',
+        description: 'රජයේ නිල ප්‍රශ්න පත්‍ර සහ පිළිතුරු එකතුව මෙහි එක් කෙරෙනු ඇත.',
+        items: []
+      },
+      termExamQuestionsAnswers: {
+        title: 'වාර විභාග ප්‍රශ්න හා පිළිතුරු',
+        subtitle: 'Term Test Questions & Answers · G.C.E. A/L Economics',
+        description: 'පාසල් සහ පළාත් වාර විභාග ප්‍රශ්න පත්‍ර හා පිළිතුරු මෙහි එක් කෙරෙනු ඇත.',
+        items: []
       }
     },
 

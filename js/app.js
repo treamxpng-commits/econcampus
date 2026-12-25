@@ -71,6 +71,14 @@
       title: 'Province Past Papers Section',
       subtitle: 'Provincial term & pilot papers archive'
     },
+    'gov-questions-answers': {
+      title: 'රජයේ ප්‍රශ්න හා පිළිතුරු',
+      subtitle: 'Government Questions & Answers · G.C.E. A/L Economics'
+    },
+    'term-exam-questions-answers': {
+      title: 'වාර විභාග ප්‍රශ්න හා පිළිතුරු',
+      subtitle: 'Term Test Questions & Answers · G.C.E. A/L Economics'
+    },
     'class-details': {
       title: 'Class Details',
       subtitle: 'Timetables, batches, and enrollment information'
@@ -286,6 +294,60 @@
     }
   }
 
+  var studyLibraryObserver = null;
+
+  function initStudyLibraryReveal() {
+    if (studyLibraryObserver) {
+      studyLibraryObserver.disconnect();
+      studyLibraryObserver = null;
+    }
+
+    var grids = Array.prototype.slice.call(
+      document.querySelectorAll('.studio-quick-section .studio-quick-grid')
+    );
+    if (!grids.length) return;
+
+    var reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduceMotion || typeof window.IntersectionObserver !== 'function') {
+      grids.forEach(function (grid) {
+        grid.classList.add('is-revealed', 'is-entered');
+      });
+      return;
+    }
+
+    grids.forEach(function (grid) {
+      grid.classList.remove('is-revealed', 'is-entered');
+      grid.classList.add('is-reveal-ready');
+    });
+
+    function revealGrid(grid) {
+      if (grid.classList.contains('is-revealed')) return;
+      grid.classList.add('is-revealed');
+      window.setTimeout(function () {
+        grid.classList.add('is-entered');
+      }, 820);
+    }
+
+    studyLibraryObserver = new window.IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            revealGrid(entry.target);
+            studyLibraryObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -20px 0px' }
+    );
+
+    grids.forEach(function (grid) {
+      studyLibraryObserver.observe(grid);
+    });
+  }
+
   function triggerSectionTransition() {
     var mainEl = document.getElementById('main-content');
     if (mainEl) {
@@ -462,6 +524,20 @@
         meta: 'පළාත් ප්‍රශ්න පත්‍ර',
         tone: 'tone-violet',
         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>'
+      },
+      {
+        navSection: 'gov-questions-answers',
+        title: 'රජයේ ප්‍රශ්න හා පිළිතුරු',
+        meta: 'Government Q & A',
+        tone: 'tone-blue',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>'
+      },
+      {
+        navSection: 'term-exam-questions-answers',
+        title: 'වාර විභාග ප්‍රශ්න හා පිළිතුරු',
+        meta: 'Term Test Q & A',
+        tone: 'tone-rose',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path></svg>'
       }
     ];
 
@@ -542,7 +618,7 @@
         '<div class="studio-quick-grid studio-quick-grid-3">' + quickCoreHtml + '</div>' +
         '<div class="studio-quick-subgroup">' +
           '<h3 class="studio-quick-group-label">EXAMS &amp; ARCHIVES</h3>' +
-          '<div class="studio-quick-grid">' + quickArchivesHtml + '</div>' +
+          '<div class="studio-quick-grid studio-quick-grid-3">' + quickArchivesHtml + '</div>' +
         '</div>' +
       '</section>' +
 
@@ -759,6 +835,22 @@
         section: 'province-papers',
         tone: 'tone-violet',
         svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>'
+      },
+      {
+        title: 'රජයේ ප්‍රශ්න හා පිළිතුරු',
+        sub: 'Government Questions & Answers',
+        meta: 'Archive',
+        section: 'gov-questions-answers',
+        tone: 'tone-blue',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>'
+      },
+      {
+        title: 'වාර විභාග ප්‍රශ්න හා පිළිතුරු',
+        sub: 'Term Test Questions & Answers',
+        meta: 'Archive',
+        section: 'term-exam-questions-answers',
+        tone: 'tone-rose',
+        svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path></svg>'
       },
       {
         title: 'Class Timetable & Batches',
@@ -2713,6 +2805,7 @@
     switch (state.activeSection) {
       case 'home':
         mainEl.innerHTML = renderHomePage();
+        initStudyLibraryReveal();
         break;
       case 'dashboard':
         mainEl.innerHTML = renderDashboard();
@@ -2749,6 +2842,12 @@
         break;
       case 'province-papers':
         mainEl.innerHTML = renderArchiveSection('provincePapers');
+        break;
+      case 'gov-questions-answers':
+        mainEl.innerHTML = renderArchiveSection('govQuestionsAnswers');
+        break;
+      case 'term-exam-questions-answers':
+        mainEl.innerHTML = renderArchiveSection('termExamQuestionsAnswers');
         break;
       case 'class-details':
         mainEl.innerHTML = renderClassDetailsSection();
