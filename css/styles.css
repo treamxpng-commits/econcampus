@@ -94,7 +94,7 @@ html.dark {
 
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
-  --text-muted: #94A3B8;
+  --text-muted: #A3B2C7;
 
   --accent-primary: #60A5FA;
   --accent-bright: #3B82F6;
@@ -5468,6 +5468,216 @@ html.dark .faq-index {
 
 .topbar-titles.is-text-switching .topbar-subtitle {
   animation: studioTextSlide 320ms var(--ease-out) 45ms both;
+}
+
+/* Universal High-Contrast Keyboard Focus & Mobile-First 360px / 44px Touch Ergonomics */
+:is(a, button, input, select, textarea, summary, [role="tab"], [tabindex]):focus-visible {
+  outline: 2.5px solid #93C5FD;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.28);
+}
+
+.search-input::placeholder,
+.form-input::placeholder,
+textarea::placeholder {
+  color: #94A3B8;
+  opacity: 1;
+}
+
+.site-footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+@media (max-width: 900px) {
+  .icon-btn,
+  .icon-btn.mobile-search-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .nav-item {
+    min-height: 44px;
+  }
+
+  .btn,
+  .btn-sm,
+  .studio-btn-secondary,
+  .studio-btn-primary,
+  .filter-tab,
+  .tab-btn,
+  .seg-btn,
+  .quiz-mode-btn,
+  .quiz-nav-btn,
+  .quiz-option-btn,
+  .resource-btn,
+  .resource-action,
+  .exam-btn,
+  .exam-link-btn,
+  .self-exam-btn,
+  .faq-trigger,
+  .studio-quick-card,
+  .social-compact-link {
+    min-height: 44px;
+  }
+
+  .filter-tab,
+  .tab-btn,
+  .seg-btn,
+  .quiz-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .search-input,
+  .form-input,
+  .form-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .social-compact-inline {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+
+  .studio-dock-item {
+    min-height: 52px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    height: 60px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .topbar-logo-box {
+    width: 84px;
+    height: 44px;
+  }
+
+  .main-content,
+  body.is-home .main-content {
+    padding: 16px 12px 40px;
+    gap: 24px;
+  }
+
+  .studio-hero {
+    border-radius: 16px;
+  }
+
+  .studio-hero-media {
+    height: 240px;
+  }
+
+  .studio-hero-copy {
+    padding: 6px 14px 20px;
+    gap: 14px;
+  }
+
+  .studio-hero-kicker {
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.08em;
+  }
+
+  .studio-hero-title {
+    font-size: clamp(1.72rem, 8.2vw, 2.2rem);
+  }
+
+  .studio-hero-byline {
+    font-size: clamp(1.12rem, 5.2vw, 1.38rem);
+    margin-top: 6px;
+  }
+
+  .studio-dock-item,
+  .studio-dock-item:first-child,
+  .studio-dock-item:last-child {
+    min-height: 56px;
+    padding: 12px 8px;
+  }
+
+  .studio-dock-title {
+    font-size: 13px;
+  }
+
+  .studio-dock-meta {
+    font-size: 11.5px;
+  }
+
+  .studio-results-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-result-cell {
+    padding: 14px 12px;
+  }
+
+  .studio-result-value {
+    font-size: 1.5rem;
+  }
+
+  .filter-tabs,
+  .exam-tabs,
+  [role="tablist"] {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lesson-card,
+  .card,
+  .quiz-launcher-card {
+    padding: 16px 14px;
+  }
+
+  .lesson-resources,
+  .resource-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .social-compact-sublinks {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .site-footer {
+    padding: 6px 10px;
+  }
+
+  .site-footer-credit {
+    font-size: 11.5px;
+    gap: 5px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .site-footer-link {
+    padding: 0 2px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 340px) {
+  .site-footer-credit {
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 0;
+  }
+
+  .site-footer-sep {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -277,7 +277,7 @@
 
     var brandLogoImgs = document.querySelectorAll('.brand-logo-img');
     brandLogoImgs.forEach(function (img) {
-      img.setAttribute('src', 'public/assets/econ-campus-hero-logo.png');
+      img.setAttribute('src', 'public/assets/econ-campus-hero-logo.webp');
     });
 
     var metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -459,7 +459,11 @@
             '</div>' +
           '</div>' +
           '<div class="studio-hero-media">' +
-            '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="studio-hero-photo" />' +
+            '<picture>' +
+              '<source media="(max-width: 640px)" srcset="public/assets/hero-yosantha-sm.webp" type="image/webp" />' +
+              '<source srcset="public/assets/hero-yosantha.webp" type="image/webp" />' +
+              '<img src="src/assets/images/regenerated_image_1797409026384.jpg" alt="Yosantha Rajaguru — G.C.E. Advanced Level Economics Lecturer" class="studio-hero-photo" width="860" height="1147" fetchpriority="high" decoding="async" />' +
+            '</picture>' +
           '</div>' +
         '</div>' +
       '</section>' +
@@ -1736,7 +1740,7 @@
       '<div class="card teacher-profile-card">' +
         '<div class="teacher-profile-grid">' +
           '<div class="teacher-photo-frame">' +
-            '<img src="' + escapeHtml(teacher.photo) + '" alt="' + escapeHtml(teacher.name + ' — ' + teacher.role) + '" class="teacher-profile-photo" />' +
+            '<img src="' + escapeHtml(teacher.photo) + '" alt="' + escapeHtml(teacher.name + ' — ' + teacher.role) + '" class="teacher-profile-photo" width="800" height="1067" loading="lazy" decoding="async" />' +
           '</div>' +
           '<div class="teacher-profile-body">' +
             '<div class="teacher-profile-head">' +
