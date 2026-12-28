@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildStudentsWorkbookSheets, buildXlsxBuffer } from './server-excel.mjs';
 
 const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
 const cachedSecretsByDir = new Map();
@@ -1358,6 +1359,31 @@ export function createRecordingsService(baseDir, options = {}) {
           return;
         }
         sendJson(res, 200, buildRecordingsResponse(db, authUser));
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/admin/students/export') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        const sheets = buildStudentsWorkbookSheets(db.students.map(sanitizeStudent));
+        const xlsxBuffer = buildXlsxBuffer(sheets);
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        const fileName = `econ-campus-students-${dateStamp}.xlsx`;
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${fileName}"`,
+          'Content-Length': String(xlsxBuffer.length),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        res.end(xlsxBuffer);
         return;
       }
 

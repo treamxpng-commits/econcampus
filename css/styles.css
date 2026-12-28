@@ -4736,6 +4736,62 @@ html.dark .faq-index {
   gap: 18px;
 }
 
+.admin-header-bar {
+  align-items: center;
+  gap: 14px;
+}
+
+.admin-header-actions {
+  flex-shrink: 0;
+}
+
+.btn-excel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(52, 211, 153, 0.58);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.16));
+  color: #a7f3d0;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.18), 0 0 16px rgba(16, 185, 129, 0.22);
+  transition: transform 180ms var(--ease-out), border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out), background 180ms var(--ease-out);
+}
+
+.btn-excel:hover:not(:disabled) {
+  border-color: rgba(110, 231, 183, 0.9);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(5, 150, 105, 0.26));
+  color: #ecfdf5;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35), 0 0 22px rgba(16, 185, 129, 0.38);
+  transform: translateY(-1px);
+}
+
+.btn-excel:focus-visible {
+  outline: 2px solid #6ee7b7;
+  outline-offset: 2px;
+}
+
+.btn-excel:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+@media (max-width: 640px) {
+  .admin-header-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-header-actions,
+  .admin-header-actions .btn-excel {
+    width: 100%;
+  }
+}
+
 .admin-split-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

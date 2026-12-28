@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { createRecordingsService } from './server-recordings.mjs';
+import { buildStudentsWorkbookSheets, buildXlsxBuffer, sanitizeSheetName } from './server-excel.mjs';
 import { resolveApiUrlPath } from './api/index.mjs';
 
 function invokeApi(handler, { method = 'GET', url = '/', body = null, headers = {} } = {}) {
@@ -25,14 +27,15 @@ function invokeApi(handler, { method = 'GET', url = '/', body = null, headers = 
       },
       end(data) {
         if (data) chunks.push(Buffer.from(data));
-        const raw = Buffer.concat(chunks).toString('utf8');
+        const buffer = Buffer.concat(chunks);
+        const raw = buffer.toString('utf8');
         let json = null;
         try {
           json = raw ? JSON.parse(raw) : null;
         } catch (_e) {
           json = null;
         }
-        resolve({ status: statusCode, headers: resHeaders, body: json, raw });
+        resolve({ status: statusCode, headers: resHeaders, body: json, raw, buffer });
       }
     };
 
@@ -742,6 +745,141 @@ test('2027 December Lesson 08 YouTube recordings seed cleanly and migrate once i
       headers: { authorization: `Bearer ${token}` }
     });
     assert.equal(listAfterDel.body.recordings.filter((r) => r.id.startsWith('rec-2027-dec-l08-')).length, 14);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+function readZipEntries(zipBuf) {
+  const entries = new Map();
+  let offset = 0;
+  while (offset + 30 <= zipBuf.length) {
+    const sig = zipBuf.readUInt32LE(offset);
+    if (sig !== 0x04034b50) break;
+    const method = zipBuf.readUInt16LE(offset + 8);
+    const compSize = zipBuf.readUInt32LE(offset + 18);
+    const nameLen = zipBuf.readUInt16LE(offset + 26);
+    const extraLen = zipBuf.readUInt16LE(offset + 28);
+    const name = zipBuf.slice(offset + 30, offset + 30 + nameLen).toString('utf8');
+    const dataStart = offset + 30 + nameLen + extraLen;
+    const compData = zipBuf.slice(dataStart, dataStart + compSize);
+    const rawData = method === 8 ? zlib.inflateRawSync(compData) : compData;
+    entries.set(name, rawData.toString('utf8'));
+    offset = dataStart + compSize;
+  }
+  return entries;
+}
+
+test('month-wise Excel workbook builder and GET /api/admin/students/export enforce admin auth and output valid .xlsx', async () => {
+  // sanitizeSheetName handles illegal Excel characters, 31-char limit, and duplicates
+  const used = new Set();
+  assert.equal(sanitizeSheetName('2026/12: Dec* [A?]', used), '2026 12 Dec A');
+  assert.equal(sanitizeSheetName('2026/12: Dec* [A?]', used), '2026 12 Dec A (2)');
+  const longName = sanitizeSheetName('A'.repeat(40), used);
+  assert.equal(longName.length, 31);
+
+  // Empty student list yields valid summary + all-students workbook
+  const emptySheets = buildStudentsWorkbookSheets([]);
+  assert.equal(emptySheets.length, 2);
+  assert.equal(emptySheets[0].name, 'Monthly Summary');
+  assert.equal(emptySheets[1].name, 'All Students');
+  const emptyBuf = buildXlsxBuffer(emptySheets);
+  assert.equal(emptyBuf.readUInt32LE(0), 0x04034b50);
+
+  // Full integration check against /api/admin/students/export
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-excel-'));
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevVercel = process.env.VERCEL;
+  process.env.ECON_ADMIN_PASSCODE = 'ExcelAdmin2027!';
+  delete process.env.VERCEL;
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // Unauthenticated -> 401
+    const unauthRes = await invokeApi(handler, { method: 'GET', url: '/api/admin/students/export' });
+    assert.equal(unauthRes.status, 401);
+
+    // Register student -> student cannot export (403)
+    const stuReg = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'සඳුන් පෙරේරා', phone: '0771234567', batch: '2027', password: 'Password123!' }
+    });
+    assert.equal(stuReg.status, 201);
+    const stuExport = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/students/export',
+      headers: { authorization: `Bearer ${stuReg.body.token}` }
+    });
+    assert.equal(stuExport.status, 403);
+
+    // Admin login + seed students spanning two months (including formula-like name)
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'ExcelAdmin2027!' }
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.body.token;
+
+    const dbPath = path.join(tmpDir, 'server-data', 'recordings-db.json');
+    const dbJson = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+    dbJson.students[0].createdAt = '2026-11-15T08:00:00.000Z';
+    dbJson.students[0].paidMonths = ['2026-12'];
+    dbJson.students.push({
+      phone: '0719876543',
+      name: '=SUM(A1:A2) Test',
+      batch: '2028',
+      passwordSalt: 's',
+      passwordHash: 'h',
+      paidMonths: [],
+      createdAt: '2026-12-03T10:30:00.000Z'
+    });
+    fs.writeFileSync(dbPath, JSON.stringify(dbJson, null, 2), 'utf8');
+
+    // Admin export -> 200 .xlsx
+    const expRes = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/students/export',
+      headers: { authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(expRes.status, 200);
+    assert.equal(
+      expRes.headers['Content-Type'],
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    assert.match(expRes.headers['Content-Disposition'], /^attachment; filename="econ-campus-students-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+    assert.equal(expRes.buffer.readUInt32LE(0), 0x04034b50);
+
+    const zipEntries = readZipEntries(expRes.buffer);
+    assert.ok(zipEntries.has('[Content_Types].xml'));
+    assert.ok(zipEntries.has('xl/workbook.xml'));
+    assert.ok(zipEntries.has('xl/styles.xml'));
+
+    const workbookXml = zipEntries.get('xl/workbook.xml');
+    assert.ok(workbookXml.includes('name="Monthly Summary"'));
+    assert.ok(workbookXml.includes('name="All Students"'));
+    assert.ok(workbookXml.includes('name="December 2026"'));
+    assert.ok(workbookXml.includes('name="November 2026"'));
+
+    // sheet3 = December 2026 (newest month first)
+    const decXml = zipEntries.get('xl/worksheets/sheet3.xml');
+    assert.ok(decXml.includes('සඳුන් පෙරේරා'));
+    assert.ok(decXml.includes('0771234567'));
+    assert.ok(decXml.includes('Paid'));
+    assert.ok(decXml.includes('Registered (Unpaid)'));
+    assert.ok(decXml.includes('t="inlineStr"'));
+    assert.ok(decXml.includes('=SUM(A1:A2) Test'));
+    assert.equal(decXml.includes('<f>'), false);
+
+    // sheet4 = November 2026 (student registered in Nov, not paid for Nov)
+    const novXml = zipEntries.get('xl/worksheets/sheet4.xml');
+    assert.ok(novXml.includes('0771234567'));
+    assert.ok(novXml.includes('Registered (Unpaid)'));
+    assert.equal(novXml.includes('0719876543'), false);
   } finally {
     if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
     if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;

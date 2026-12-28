@@ -117,6 +117,7 @@
     availableMonths: [],
     students: [],
     loading: false,
+    exportingExcel: false,
     error: '',
     successMsg: ''
   };
@@ -2032,6 +2033,58 @@
     });
   }
 
+  function downloadStudentsExcel() {
+    if (recordingSession.exportingExcel) return;
+    recordingSession.exportingExcel = true;
+    recordingSession.error = '';
+    recordingSession.successMsg = '';
+    render();
+
+    var headers = {};
+    if (recordingSession.token && recordingSession.token !== '__cookie__') {
+      headers.Authorization = 'Bearer ' + recordingSession.token;
+    }
+
+    fetch('/api/admin/students/export', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: headers
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            throw new Error(data && data.error ? data.error : 'Could not export Excel sheet (' + res.status + ').');
+          });
+        }
+        var disposition = res.headers.get('Content-Disposition') || '';
+        var match = disposition.match(/filename="([^"]+)"/i);
+        var filename = match ? match[1] : 'econ-campus-students.xlsx';
+        return res.blob().then(function (blob) {
+          return { blob: blob, filename: filename };
+        });
+      })
+      .then(function (result) {
+        var objectUrl = URL.createObjectURL(result.blob);
+        var link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = result.filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
+
+        recordingSession.exportingExcel = false;
+        recordingSession.successMsg = 'Downloaded month-wise Excel sheet: ' + result.filename + ' (' + recordingSession.students.length + ' registered students).';
+        render();
+      })
+      .catch(function (err) {
+        recordingSession.exportingExcel = false;
+        recordingSession.error = err ? err.message : 'Could not download student Excel sheet.';
+        render();
+      });
+  }
+
   function persistRecordingSession(staySignedIn) {
     var keep = typeof staySignedIn === 'boolean' ? staySignedIn : recordingSession.staySignedIn;
     recordingSession.staySignedIn = keep;
@@ -2662,12 +2715,27 @@
             '</div>'
           );
 
+      var excelBtnLabel = recordingSession.exportingExcel ? 'Preparing Excel...' : 'Download Excel (.xlsx)';
+      var excelIconSvg =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>' +
+          '<polyline points="14 2 14 8 20 8"></polyline>' +
+          '<path d="M12 18v-6"></path>' +
+          '<path d="m9 15 3 3 3-3"></path>' +
+        '</svg>';
+
       adminPanelHtml = (
         '<section class="admin-panel-section" aria-label="Teacher Admin Recording and Student Manager">' +
-          '<div class="section-header-bar">' +
+          '<div class="section-header-bar admin-header-bar">' +
             '<div>' +
               '<h3 class="section-heading">Teacher Admin Controls</h3>' +
               '<p class="section-subheading">Manage student phone logins, issue reset codes, unlock paid months, and upload month-wise class recording links.</p>' +
+            '</div>' +
+            '<div class="list-row-actions admin-header-actions">' +
+              '<button type="button" class="btn btn-excel btn-sm" data-admin-export-excel="1"' + (recordingSession.exportingExcel ? ' disabled' : '') + ' aria-label="Download all registered student details as a month-wise Excel sheet">' +
+                excelIconSvg +
+                '<span>' + escapeHtml(excelBtnLabel) + '</span>' +
+              '</button>' +
             '</div>' +
           '</div>' +
           '<div class="admin-split-grid">' +
@@ -3345,6 +3413,11 @@
             recordingSession.error = err ? err.message : 'Could not issue reset code.';
             render();
           });
+        return;
+      }
+
+      if (event.target.closest('[data-admin-export-excel]')) {
+        downloadStudentsExcel();
         return;
       }
 
