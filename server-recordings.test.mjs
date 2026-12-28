@@ -612,5 +612,77 @@ test('persistent HttpOnly cookie auth survives local restarts, handles /api/reco
   }
 });
 
+test('2027 December Lesson 08 YouTube recordings seed cleanly and migrate once into legacy DBs', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-2027dec-'));
+  const prevVercel = process.env.VERCEL;
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  delete process.env.VERCEL;
+  process.env.ECON_ADMIN_PASSCODE = 'TestAdmin2027!';
 
+  try {
+    const dataDir = path.join(tmpDir, 'server-data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    // Legacy DB without appliedSeeds
+    fs.writeFileSync(
+      path.join(dataDir, 'recordings-db.json'),
+      JSON.stringify({
+        adminAuth: null,
+        students: [],
+        recordings: [
+          {
+            id: 'rec-2026-12-2027-l07',
+            title: 'Legacy placeholder',
+            batch: '2027',
+            month: '2026-12',
+            recordedDate: '2026-12-13',
+            duration: '2h 05m',
+            relatedLessonId: 7,
+            isFreePreview: false,
+            description: 'Legacy',
+            videoUrl: null
+          }
+        ]
+      }),
+      'utf8'
+    );
 
+    const handler = createRecordingsService(tmpDir);
+    const loginRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'TestAdmin2027!' }
+    });
+    assert.equal(loginRes.status, 200);
+    const token = loginRes.body.token;
+
+    const listRes = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(listRes.status, 200);
+    const dec2027 = listRes.body.recordings.filter((r) => r.id.startsWith('rec-2027-dec-l08-'));
+    assert.equal(dec2027.length, 15);
+    assert.ok(dec2027.every((r) => r.batch === '2027' && r.month === '2026-12' && r.relatedLessonId === 8));
+    assert.ok(dec2027.every((r) => /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(r.videoUrl)));
+
+    // Verify deleting one recording does NOT resurrect it on next load
+    const delRes = await invokeApi(handler, {
+      method: 'DELETE',
+      url: '/api/admin/recordings/rec-2027-dec-l08-d01',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(delRes.status, 200);
+
+    const listAfterDel = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(listAfterDel.body.recordings.filter((r) => r.id.startsWith('rec-2027-dec-l08-')).length, 14);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

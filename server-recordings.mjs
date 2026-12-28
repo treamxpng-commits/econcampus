@@ -53,7 +53,194 @@ const VALID_BATCHES = new Set(['2028', '2027', '7teen']);
 const TEACHER_ADMIN_PHONES = new Set(['0729429295', '0713429295', '0706444353']);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+const SEED_2027_DEC_ID = '2027-dec-lesson08-v1';
+const DEC_2027_LESSON08_PDF = 'https://drive.google.com/file/d/1JPtb4aqrnOQa3aVkVqjj1DEQuiqUgoS4/view?usp=drive_link';
+
+const DEC_2027_RECORDINGS = [
+  {
+    id: 'rec-2027-dec-l08-d14-p2',
+    title: '2027 December — LESSON 08 | Day 14 (Part 2)',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-15',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 14 Part 2) — Econ Campus part 2. Class schedule: Tue 6:00 PM & Fri 6:30 PM. Lesson 08 PDF: ' + DEC_2027_LESSON08_PDF,
+    videoUrl: 'https://www.youtube.com/watch?v=a6J5zsTaUtA'
+  },
+  {
+    id: 'rec-2027-dec-l08-d14-p1',
+    title: '2027 December — LESSON 08 | Day 14 (Part 1)',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-14',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 14 Part 1). Class schedule: Tue 6:00 PM & Fri 6:30 PM. Lesson 08 PDF: ' + DEC_2027_LESSON08_PDF,
+    videoUrl: 'https://www.youtube.com/watch?v=jX-ifCe6Qp0'
+  },
+  {
+    id: 'rec-2027-dec-l08-d13',
+    title: '2027 December — LESSON 08 | Day 13',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-13',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 13) — Econ Campus LESSON 8.',
+    videoUrl: 'https://www.youtube.com/watch?v=QckR6f5kH-U'
+  },
+  {
+    id: 'rec-2027-dec-l08-d12',
+    title: '2027 December — LESSON 08 | Day 12 — රාජ්‍ය ආදායම (අවසන්)',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-12',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 12) — රාජ්‍ය ආදායම අවසන්.',
+    videoUrl: 'https://www.youtube.com/watch?v=Kl_ScehDpJo'
+  },
+  {
+    id: 'rec-2027-dec-l08-d11',
+    title: '2027 December — LESSON 08 | Day 11 — රාජ්‍ය ආදායම',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-11',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 11) — රාජ්‍ය ආදායම.',
+    videoUrl: 'https://www.youtube.com/watch?v=hcx8Dv4Dm3I'
+  },
+  {
+    id: 'rec-2027-dec-l08-d10',
+    title: '2027 December — LESSON 08 | Day 10',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-10',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 10).',
+    videoUrl: 'https://www.youtube.com/watch?v=TJWRzMjWpGk'
+  },
+  {
+    id: 'rec-2027-dec-l08-d09',
+    title: '2027 December — LESSON 08 | Day 09',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-09',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 09).',
+    videoUrl: 'https://www.youtube.com/watch?v=QnjrzTI7wfA'
+  },
+  {
+    id: 'rec-2027-dec-l08-d08',
+    title: '2027 December — LESSON 08 | Day 08 — බාහිරතා (අවසන්)',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-08',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 08) — බාහිරතා අවසන්.',
+    videoUrl: 'https://www.youtube.com/watch?v=C_BVmtC5m7I'
+  },
+  {
+    id: 'rec-2027-dec-l08-d07',
+    title: '2027 December — LESSON 08 | Day 07 — බාහිරතා',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-07',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 07) — බාහිරතා.',
+    videoUrl: 'https://www.youtube.com/watch?v=uZ7OM92Fl6w'
+  },
+  {
+    id: 'rec-2027-dec-l08-d06',
+    title: '2027 December — LESSON 08 | Day 06 — බාහිරතා',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-06',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 06) — බාහිරතා.',
+    videoUrl: 'https://www.youtube.com/watch?v=PMl55jnCY90'
+  },
+  {
+    id: 'rec-2027-dec-l08-d05',
+    title: '2027 December — LESSON 08 | Day 05',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-05',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 05).',
+    videoUrl: 'https://www.youtube.com/watch?v=aYCDGUG9K_A'
+  },
+  {
+    id: 'rec-2027-dec-l08-d04',
+    title: '2027 December — LESSON 08 | Day 04 — භාණ්ඩ',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-04',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 04) — භාණ්ඩ.',
+    videoUrl: 'https://www.youtube.com/watch?v=TUILbKQPxtE'
+  },
+  {
+    id: 'rec-2027-dec-l08-d03',
+    title: '2027 December — LESSON 08 | Day 03',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-03',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 03).',
+    videoUrl: 'https://www.youtube.com/watch?v=cMN-1rE-8dE'
+  },
+  {
+    id: 'rec-2027-dec-l08-d02',
+    title: '2027 December — LESSON 08 | Day 02',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-02',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 02).',
+    videoUrl: 'https://www.youtube.com/watch?v=KMelm6PcK0Q'
+  },
+  {
+    id: 'rec-2027-dec-l08-d01',
+    title: '2027 December — LESSON 08 | Day 01',
+    batch: '2027',
+    month: '2026-12',
+    recordedDate: '2026-12-01',
+    duration: 'YouTube Video',
+    relatedLessonId: 8,
+    isFreePreview: false,
+    description: '2027 December · Lesson 08 (Day 01). Class schedule: Tue 6:00 PM & Fri 6:30 PM. Lesson 08 PDF: ' + DEC_2027_LESSON08_PDF,
+    videoUrl: 'https://www.youtube.com/watch?v=tvndnKgK0Bk'
+  }
+];
+
 const DEFAULT_RECORDINGS = [
+  ...DEC_2027_RECORDINGS,
   {
     id: 'rec-2026-12-2028-l03',
     title: '2028 Theory — Lesson 03 | බදු සහනාධාර හා මිල සීමාකරණය (Part 01)',
@@ -320,15 +507,39 @@ function createInitialDb() {
   return {
     adminAuth: null,
     students: [],
-    recordings: DEFAULT_RECORDINGS.map((rec) => ({ ...rec }))
+    recordings: DEFAULT_RECORDINGS.map((rec) => ({ ...rec })),
+    appliedSeeds: [SEED_2027_DEC_ID]
   };
 }
 
 function normalizeLoadedDb(parsed) {
+  const recordings = Array.isArray(parsed && parsed.recordings)
+    ? parsed.recordings
+    : DEFAULT_RECORDINGS.map((rec) => ({ ...rec }));
+  const appliedSeeds = Array.isArray(parsed && parsed.appliedSeeds)
+    ? parsed.appliedSeeds.filter((s) => typeof s === 'string')
+    : [];
+  let migrated = false;
+
+  if (!appliedSeeds.includes(SEED_2027_DEC_ID)) {
+    const existingIds = new Set(recordings.map((r) => r && r.id).filter(Boolean));
+    const existingUrls = new Set(recordings.map((r) => r && r.videoUrl).filter(Boolean));
+    const missing = DEC_2027_RECORDINGS.filter(
+      (rec) => !existingIds.has(rec.id) && !existingUrls.has(rec.videoUrl)
+    ).map((rec) => ({ ...rec }));
+    if (missing.length > 0) {
+      recordings.unshift(...missing);
+    }
+    appliedSeeds.push(SEED_2027_DEC_ID);
+    migrated = true;
+  }
+
   return {
     adminAuth: parsed && parsed.adminAuth ? parsed.adminAuth : null,
     students: Array.isArray(parsed && parsed.students) ? parsed.students : [],
-    recordings: Array.isArray(parsed && parsed.recordings) ? parsed.recordings : DEFAULT_RECORDINGS.map((rec) => ({ ...rec }))
+    recordings,
+    appliedSeeds,
+    _migrated: migrated
   };
 }
 
@@ -387,7 +598,14 @@ export function createRecordingsService(baseDir, options = {}) {
       }
       try {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        return normalizeLoadedDb(parsed);
+        const db = normalizeLoadedDb(parsed);
+        if (db._migrated) {
+          delete db._migrated;
+          await runKvCommand(kvConfig, ['SET', KV_DB_KEY, JSON.stringify(db)]);
+        } else {
+          delete db._migrated;
+        }
+        return db;
       } catch (_err) {
         return createInitialDb();
       }
@@ -405,7 +623,18 @@ export function createRecordingsService(baseDir, options = {}) {
         return initial;
       }
       const raw = fs.readFileSync(dbPath, 'utf8');
-      return normalizeLoadedDb(JSON.parse(raw));
+      const db = normalizeLoadedDb(JSON.parse(raw));
+      if (db._migrated) {
+        delete db._migrated;
+        try {
+          await writeDb(db);
+        } catch (_writeErr) {
+          // Ignore write failures during read-only load
+        }
+      } else {
+        delete db._migrated;
+      }
+      return db;
     } catch (_err) {
       return createInitialDb();
     }
