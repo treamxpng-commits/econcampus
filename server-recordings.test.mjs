@@ -663,8 +663,70 @@ test('2027 December Lesson 08 YouTube recordings seed cleanly and migrate once i
     assert.equal(listRes.status, 200);
     const dec2027 = listRes.body.recordings.filter((r) => r.id.startsWith('rec-2027-dec-l08-'));
     assert.equal(dec2027.length, 15);
-    assert.ok(dec2027.every((r) => r.batch === '2027' && r.month === '2026-12' && r.relatedLessonId === 8));
+    assert.ok(dec2027.every((r) => r.batch === 'all' && r.isFreePreview === true && r.month === '2026-12' && r.relatedLessonId === 8));
     assert.ok(dec2027.every((r) => /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(r.videoUrl)));
+
+    // Newly registered student with ZERO paid months sees all 15 unlocked with YouTube URLs
+    const regStudent = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Free Preview Student', phone: '0771112233', batch: '2028', password: 'StudentPass1!' }
+    });
+    assert.equal(regStudent.status, 201);
+    const studentList = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${regStudent.body.token}` }
+    });
+    assert.equal(studentList.status, 200);
+    const studentDec = studentList.body.recordings.filter((r) => r.id.startsWith('rec-2027-dec-l08-'));
+    assert.equal(studentDec.length, 15);
+    assert.ok(studentDec.every((r) => r.unlocked === true && r.isFreePreview === true && Boolean(r.videoUrl)));
+
+    // Verify upgrading an earlier v1 DB (where batch was '2027' and isFreePreview was false)
+    const legacyV1Dir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-v1-'));
+    try {
+      fs.mkdirSync(path.join(legacyV1Dir, 'server-data'), { recursive: true });
+      fs.writeFileSync(
+        path.join(legacyV1Dir, 'server-data', 'recordings-db.json'),
+        JSON.stringify({
+          adminAuth: null,
+          students: [],
+          appliedSeeds: ['2027-dec-lesson08-v1'],
+          recordings: [
+            {
+              id: 'rec-2027-dec-l08-d01',
+              title: '2027 December — LESSON 08 | Day 01',
+              batch: '2027',
+              month: '2026-12',
+              recordedDate: '2026-12-01',
+              duration: 'YouTube Video',
+              relatedLessonId: 8,
+              isFreePreview: false,
+              description: 'Old',
+              videoUrl: 'https://www.youtube.com/watch?v=tvndnKgK0Bk'
+            }
+          ]
+        }),
+        'utf8'
+      );
+      const v1Handler = createRecordingsService(legacyV1Dir);
+      const v1Login = await invokeApi(v1Handler, {
+        method: 'POST',
+        url: '/api/admin/login',
+        body: { password: 'TestAdmin2027!' }
+      });
+      const v1List = await invokeApi(v1Handler, {
+        method: 'GET',
+        url: '/api/recordings',
+        headers: { authorization: `Bearer ${v1Login.body.token}` }
+      });
+      const upgraded = v1List.body.recordings.find((r) => r.id === 'rec-2027-dec-l08-d01');
+      assert.equal(upgraded.batch, 'all');
+      assert.equal(upgraded.isFreePreview, true);
+    } finally {
+      fs.rmSync(legacyV1Dir, { recursive: true, force: true });
+    }
 
     // Verify deleting one recording does NOT resurrect it on next load
     const delRes = await invokeApi(handler, {

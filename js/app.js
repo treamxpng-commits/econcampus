@@ -2489,7 +2489,7 @@
           '<section id="recording-player-stage" class="card recording-player-card" aria-label="Active Class Recording Player">' +
             '<div class="card-header">' +
               '<div>' +
-                '<div class="lesson-kicker">' + escapeHtml(LOGIC.formatMonthLabel(activeRec.month) + ' · Batch ' + activeRec.batch + ' · ' + activeRec.duration) + '</div>' +
+                '<div class="lesson-kicker">' + escapeHtml(LOGIC.formatMonthLabel(activeRec.month) + ' · ' + (activeRec.batch === 'all' ? 'All Batches' : 'Batch ' + activeRec.batch) + ' · ' + activeRec.duration) + '</div>' +
                 '<h3 class="card-title">' + escapeHtml(activeRec.title) + '</h3>' +
               '</div>' +
               '<div class="list-row-actions">' +
@@ -2529,7 +2529,7 @@
     }).join('') + '</div>';
 
     var groupedMonths = LOGIC.groupRecordingsByMonth(recordings, recordingSession.selectedMonth, recordingSession.selectedBatch);
-    var batchToneMap = { '2028': 'tone-blue', '2027': 'tone-amber', '7teen': 'tone-teal' };
+    var batchToneMap = { 'all': 'tone-emerald', '2028': 'tone-blue', '2027': 'tone-amber', '7teen': 'tone-teal' };
 
     var groupsHtml = '';
     if (groupedMonths.length === 0) {
@@ -2558,7 +2558,7 @@
           return (
             '<article class="recording-card ' + tone + (rec.unlocked ? '' : ' is-locked') + '">' +
               '<div class="recording-card-meta tabular">' +
-                '<span>Batch ' + escapeHtml(rec.batch) + '</span>' +
+                '<span>' + escapeHtml(rec.batch === 'all' ? 'All Batches' : 'Batch ' + rec.batch) + '</span>' +
                 '<span aria-hidden="true">·</span>' +
                 '<span>' + escapeHtml(rec.recordedDate) + '</span>' +
                 '<span aria-hidden="true">·</span>' +
@@ -2718,6 +2718,7 @@
                   '<div class="form-field">' +
                     '<label for="adm-rec-batch" class="form-label">Batch</label>' +
                     '<select id="adm-rec-batch" name="batch" class="form-select">' +
+                      '<option value="all">All Batches</option>' +
                       '<option value="2028">2028</option>' +
                       '<option value="2027" selected>2027</option>' +
                       '<option value="7teen">7teen</option>' +

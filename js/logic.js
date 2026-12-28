@@ -297,7 +297,7 @@
     recordings.forEach(function (rec) {
       if (!rec || !rec.month) return;
       if (monthFilter && rec.month !== monthFilter) return;
-      if (batchFilter && rec.batch !== batchFilter) return;
+      if (batchFilter && rec.batch !== 'all' && rec.batch !== batchFilter) return;
       if (!groupsMap[rec.month]) {
         groupsMap[rec.month] = [];
       }

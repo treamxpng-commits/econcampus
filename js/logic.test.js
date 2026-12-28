@@ -167,6 +167,15 @@ test('formatMonthLabel and groupRecordingsByMonth organize recordings newest mon
   assert.equal(groupedBatch.length, 2);
   assert.equal(groupedBatch[0].items.length, 1);
   assert.equal(groupedBatch[0].items[0].id, 'r3');
+
+  const withAllBatch = sample.concat([
+    { id: 'r4', month: '2026-12', batch: 'all', recordedDate: '2026-12-20' }
+  ]);
+  ['2028', '2027', '7teen'].forEach((batch) => {
+    const grouped = EconLogic.groupRecordingsByMonth(withAllBatch, '2026-12', batch);
+    assert.equal(grouped.length, 1);
+    assert.ok(grouped[0].items.some((item) => item.id === 'r4'));
+  });
 });
 
 test('toVideoEmbedInfo enforces HTTPS and converts YouTube/Drive/MP4 URLs safely', () => {
