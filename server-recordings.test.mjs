@@ -886,3 +886,91 @@ test('month-wise Excel workbook builder and GET /api/admin/students/export enfor
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('GET /api/ads/settings and PUT /api/admin/ads/settings enforce admin auth, sanitize values, and persist', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-rec-ads-'));
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevVercel = process.env.VERCEL;
+  process.env.ECON_ADMIN_PASSCODE = 'AdsAdmin2027!';
+  delete process.env.VERCEL;
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // Public GET returns default settings with all placements on and recording excluded
+    const pubRes = await invokeApi(handler, { method: 'GET', url: '/api/ads/settings' });
+    assert.equal(pubRes.status, 200);
+    assert.equal(pubRes.body.settings.enabled, true);
+    assert.equal(pubRes.body.settings.formats.banner728x90, true);
+    assert.equal(pubRes.body.settings.pages.recording, undefined);
+
+    // Unauthenticated PUT -> 401
+    const unauthPut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/ads/settings',
+      body: { enabled: false }
+    });
+    assert.equal(unauthPut.status, 401);
+
+    // Student PUT -> 403
+    const stuReg = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Ad Test Student', phone: '0772223344', batch: '2027', password: 'Password123!' }
+    });
+    assert.equal(stuReg.status, 201);
+    const stuPut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/ads/settings',
+      headers: { authorization: `Bearer ${stuReg.body.token}` },
+      body: { enabled: false }
+    });
+    assert.equal(stuPut.status, 403);
+
+    // Admin PUT -> 200, sanitizes unknown/blocked keys, persists to disk
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'AdsAdmin2027!' }
+    });
+    assert.equal(adminLogin.status, 200);
+
+    const saveRes = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/ads/settings',
+      headers: { authorization: `Bearer ${adminLogin.body.token}` },
+      body: {
+        settings: {
+          enabled: true,
+          formats: { native: true, banner300x250: false, banner320x50: true, banner728x90: true },
+          devices: { desktop: true, tablet: false, mobile: true },
+          placements: { sidebar300: false, homeTop: true },
+          pages: { syllabus: false, recording: true, rogue: true },
+          injected: 'drop-me'
+        }
+      }
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.body.settings.formats.banner300x250, false);
+    assert.equal(saveRes.body.settings.devices.tablet, false);
+    assert.equal(saveRes.body.settings.placements.sidebar300, false);
+    assert.equal(saveRes.body.settings.pages.syllabus, false);
+    assert.equal(saveRes.body.settings.pages.recording, undefined);
+    assert.equal(saveRes.body.settings.pages.rogue, undefined);
+    assert.equal(saveRes.body.settings.injected, undefined);
+
+    // Fresh service instance reads persisted settings from disk
+    const handlerReloaded = createRecordingsService(tmpDir);
+    const afterRes = await invokeApi(handlerReloaded, { method: 'GET', url: '/api/ads/settings' });
+    assert.equal(afterRes.status, 200);
+    assert.equal(afterRes.body.settings.formats.banner300x250, false);
+    assert.equal(afterRes.body.settings.devices.tablet, false);
+    assert.equal(afterRes.body.settings.pages.syllabus, false);
+    assert.equal(afterRes.body.settings.pages.recording, undefined);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

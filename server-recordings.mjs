@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildStudentsWorkbookSheets, buildXlsxBuffer } from './server-excel.mjs';
+import adsModule from './js/ads.js';
+
+const { sanitizeAdSettings } = adsModule;
 
 const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
 const cachedSecretsByDir = new Map();
@@ -511,7 +514,8 @@ function createInitialDb() {
     adminAuth: null,
     students: [],
     recordings: DEFAULT_RECORDINGS.map((rec) => ({ ...rec })),
-    appliedSeeds: [SEED_2027_DEC_ID, SEED_2027_DEC_FREE_ALL_ID]
+    appliedSeeds: [SEED_2027_DEC_ID, SEED_2027_DEC_FREE_ALL_ID],
+    adSettings: sanitizeAdSettings(null)
   };
 }
 
@@ -554,6 +558,7 @@ function normalizeLoadedDb(parsed) {
     students: Array.isArray(parsed && parsed.students) ? parsed.students : [],
     recordings,
     appliedSeeds,
+    adSettings: sanitizeAdSettings(parsed && parsed.adSettings),
     _migrated: migrated
   };
 }
@@ -879,7 +884,8 @@ export function createRecordingsService(baseDir, options = {}) {
           },
       availableMonths,
       recordings: items,
-      students: isAdmin ? db.students.map(sanitizeStudent) : undefined
+      students: isAdmin ? db.students.map(sanitizeStudent) : undefined,
+      adSettings: isAdmin ? sanitizeAdSettings(db.adSettings) : undefined
     };
   }
 
@@ -909,6 +915,29 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       const db = await ensureDbLoaded();
+
+      if (req.method === 'GET' && urlPath === '/api/ads/settings') {
+        sendJson(res, 200, { settings: sanitizeAdSettings(db.adSettings) });
+        return;
+      }
+
+      if (req.method === 'PUT' && urlPath === '/api/admin/ads/settings') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        const body = await bodyPromise;
+        const incoming = body && typeof body === 'object' && body.settings ? body.settings : body;
+        db.adSettings = sanitizeAdSettings(incoming);
+        await writeDb(db);
+        sendJson(res, 200, { settings: db.adSettings });
+        return;
+      }
 
       if (req.method === 'GET' && urlPath === '/api/recordings/session') {
         const authUser = authenticateRequest(req, db);

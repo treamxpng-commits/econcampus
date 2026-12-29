@@ -307,3 +307,96 @@ test('examMarksAllocation matches exact G.C.E. A/L Grade 12 & 13 chart totals an
   assert.equal(grandMarks, 300);
 });
 
+const ECON_ADS = require('./ads.js');
+
+test('ECON_ADS preserves exact unmodified bauval.org ad unit keys, URLs, and dimensions', () => {
+  assert.equal(ECON_ADS.AD_UNITS.native.key, '4b4887b62190ec8f9df2b2594970e875');
+  assert.equal(ECON_ADS.AD_UNITS.native.src, 'https://bauval.org/21/4b4887b62190ec8f9df2b2594970e875');
+  assert.equal(ECON_ADS.AD_UNITS.native.containerId, 'container-4b4887b62190ec8f9df2b2594970e875');
+
+  assert.equal(ECON_ADS.AD_UNITS.banner300x250.key, '56981462fc5b1e5dfbb36b4ba2265e7d');
+  assert.equal(ECON_ADS.AD_UNITS.banner300x250.src, 'https://bauval.org/22/56981462fc5b1e5dfbb36b4ba2265e7d');
+  assert.equal(ECON_ADS.AD_UNITS.banner300x250.width, 300);
+  assert.equal(ECON_ADS.AD_UNITS.banner300x250.height, 250);
+
+  assert.equal(ECON_ADS.AD_UNITS.banner320x50.key, '0d00b1ece31211c526aefc498fa2b66c');
+  assert.equal(ECON_ADS.AD_UNITS.banner320x50.src, 'https://bauval.org/22/0d00b1ece31211c526aefc498fa2b66c');
+  assert.equal(ECON_ADS.AD_UNITS.banner320x50.width, 320);
+  assert.equal(ECON_ADS.AD_UNITS.banner320x50.height, 50);
+
+  assert.equal(ECON_ADS.AD_UNITS.banner728x90.key, '3f75dfa1044487a0d72edafc6538d82c');
+  assert.equal(ECON_ADS.AD_UNITS.banner728x90.src, 'https://bauval.org/22/3f75dfa1044487a0d72edafc6538d82c');
+  assert.equal(ECON_ADS.AD_UNITS.banner728x90.width, 728);
+  assert.equal(ECON_ADS.AD_UNITS.banner728x90.height, 90);
+});
+
+test('ECON_ADS enforces blocked sensitive pages, sanitizes booleans, and resolves responsive formats', () => {
+  const sanitized = ECON_ADS.sanitizeAdSettings({
+    enabled: false,
+    extraField: 'hack',
+    formats: { native: 'nope', banner728x90: false },
+    devices: { mobile: false },
+    placements: { sidebar300: false, unknownSlot: true },
+    pages: { recording: true, home: false, fakePage: true }
+  });
+
+  assert.equal(sanitized.enabled, false);
+  assert.equal(sanitized.extraField, undefined);
+  assert.equal(sanitized.formats.native, true);
+  assert.equal(sanitized.formats.banner728x90, false);
+  assert.equal(sanitized.devices.mobile, false);
+  assert.equal(sanitized.placements.sidebar300, false);
+  assert.equal(sanitized.placements.unknownSlot, undefined);
+  assert.equal(sanitized.pages.home, false);
+  assert.equal(sanitized.pages.recording, undefined);
+  assert.equal(sanitized.pages.fakePage, undefined);
+
+  const defaults = ECON_ADS.createDefaultSettings();
+  assert.equal(ECON_ADS.getDeviceTier(360), 'mobile');
+  assert.equal(ECON_ADS.getDeviceTier(820), 'tablet');
+  assert.equal(ECON_ADS.getDeviceTier(1440), 'desktop');
+
+  // Sensitive recording section (login/register/admin) is always blocked
+  assert.equal(ECON_ADS.isSectionBlocked('recording'), true);
+  assert.equal(ECON_ADS.shouldShowPlacement(defaults, 'homeTop', 'recording', 1440), false);
+  assert.equal(ECON_ADS.ResponsiveAd('sidebar300', 'recording', defaults, 1440), '');
+
+  // Sidebar ad requires wide desktop (>=1280px) and non-home page
+  assert.equal(ECON_ADS.shouldShowPlacement(defaults, 'sidebar300', 'home', 1440), false);
+  assert.equal(ECON_ADS.shouldShowPlacement(defaults, 'sidebar300', 'lessons', 1200), false);
+  assert.equal(ECON_ADS.shouldShowPlacement(defaults, 'sidebar300', 'lessons', 1440), true);
+
+  // Responsive selection per viewport tier
+  assert.equal(ECON_ADS.resolveResponsiveFormat('homeTop', 1440, defaults), 'banner728x90');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('homeTop', 820, defaults), 'native');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('homeTop', 360, defaults), 'banner320x50');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('homeMid300', 1440, defaults), 'banner300x250');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('homeMid300', 360, defaults), 'native');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('materialsIntro', 1440, defaults), 'native');
+  assert.equal(ECON_ADS.resolveResponsiveFormat('papersTop', 360, defaults), 'native');
+});
+
+test('ECON_ADS srcdoc builders and all 5 reusable ad components output isolated markup with subtle label', () => {
+  const b300 = ECON_ADS.buildBannerSrcdoc('banner300x250');
+  assert.ok(b300.includes("'key' : '56981462fc5b1e5dfbb36b4ba2265e7d'"));
+  assert.ok(b300.includes("'width' : 300"));
+  assert.ok(b300.includes("'height' : 250"));
+  assert.ok(b300.includes('<script data-cfasync="false" src="https://bauval.org/22/56981462fc5b1e5dfbb36b4ba2265e7d"></script>'));
+
+  const nativeDoc = ECON_ADS.buildNativeSrcdoc();
+  assert.ok(nativeDoc.includes('<script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/4b4887b62190ec8f9df2b2594970e875"></script>'));
+  assert.ok(nativeDoc.includes('<div id="container-4b4887b62190ec8f9df2b2594970e875"></div>'));
+
+  assert.ok(ECON_ADS.NativeAd('n1').includes('data-econ-ad-unit="native"'));
+  assert.ok(ECON_ADS.Banner300x250('b1').includes('data-ad-width="300"'));
+  assert.ok(ECON_ADS.Banner320x50('b2').includes('data-ad-height="50"'));
+  assert.ok(ECON_ADS.Banner728x90('b3').includes('data-ad-width="728"'));
+
+  const defaults = ECON_ADS.createDefaultSettings();
+  const desktopTop = ECON_ADS.ResponsiveAd('homeTop', 'home', defaults, 1440);
+  assert.ok(desktopTop.includes('Advertisement'));
+  assert.ok(desktopTop.includes('data-econ-ad-unit="banner728x90"'));
+
+  const mobileTop = ECON_ADS.ResponsiveAd('homeTop', 'home', defaults, 360);
+  assert.ok(mobileTop.includes('data-econ-ad-unit="banner320x50"'));
+});

@@ -6425,7 +6425,267 @@ textarea::placeholder {
   }
 }
 
+/* =========================================
+   Responsive Advertisement System
+   ========================================= */
+.econ-ad-slot {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: var(--radius-md, 14px);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.econ-ad-home-top {
+  margin-bottom: 16px;
+}
+
+.econ-ad-section-gap {
+  margin: 18px 0;
+}
+
+.econ-ad-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #64748b;
+  line-height: 1;
+  user-select: none;
+}
+
+.econ-ad-frame-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(11, 16, 32, 0.45);
+}
+
+.econ-ad-unit-banner728x90 {
+  max-width: 728px;
+  min-height: 90px;
+}
+
+.econ-ad-unit-banner300x250 {
+  max-width: 300px;
+  min-height: 250px;
+}
+
+.econ-ad-unit-banner320x50 {
+  max-width: 320px;
+  min-height: 50px;
+}
+
+.econ-ad-unit-native {
+  width: 100%;
+  max-width: 960px;
+  min-height: 140px;
+}
+
+.econ-ad-iframe {
+  border: 0;
+  display: block;
+  max-width: 100%;
+  background: transparent;
+  color-scheme: dark;
+}
+
+.econ-ad-iframe-banner728x90 {
+  width: 728px;
+  height: 90px;
+}
+
+.econ-ad-iframe-banner300x250 {
+  width: 300px;
+  height: 250px;
+}
+
+.econ-ad-iframe-banner320x50 {
+  width: 320px;
+  height: 50px;
+}
+
+.econ-ad-iframe-native {
+  width: 100%;
+  min-height: 140px;
+}
+
+.econ-ad-slot.is-ad-failed .econ-ad-frame-wrap {
+  min-height: 0;
+  display: none;
+}
+
+.econ-ad-slot.is-ad-failed {
+  opacity: 0.45;
+  padding: 6px 10px;
+}
+
+/* Desktop Sidebar 300×250 Slot (only on wide desktop >= 1280px & non-home pages) */
+.sidebar-ad-container {
+  display: none;
+  padding: 12px 10px 14px;
+  border-top: 1px solid var(--border-hairline);
+  margin-top: auto;
+}
+
+.econ-ad-sidebar-slot {
+  padding: 8px 6px 10px;
+  background: rgba(11, 16, 32, 0.5);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+@media (min-width: 1280px) {
+  body.has-sidebar-ad:not(.is-home) {
+    --sidebar-width: 324px;
+  }
+
+  body.has-sidebar-ad:not(.is-home) .sidebar-ad-container {
+    display: block;
+  }
+}
+
+/* Admin Advertisement Management Card */
+.admin-ads-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adm-ad-master {
+  align-self: flex-start;
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.adm-ad-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-ad-chip {
+  min-height: 38px;
+}
+
+.adm-ad-placements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adm-ad-placement-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  cursor: pointer;
+}
+
+.adm-ad-placement-item input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.adm-ad-placement-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-ad-placement-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.adm-ad-placement-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.adm-ad-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adm-ad-preview-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.42);
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.adm-ad-preview-box small {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.adm-ad-preview-box.is-on {
+  border-color: rgba(52, 211, 153, 0.48);
+  background: rgba(16, 185, 129, 0.08);
+  color: #a7f3d0;
+}
+
+.adm-ad-preview-box.is-off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+@media (max-width: 767px) {
+  .econ-ad-slot {
+    padding: 8px 6px 10px;
+    border-radius: 10px;
+  }
+
+  .econ-ad-unit-banner728x90 {
+    display: none;
+  }
+
+  .adm-ad-placements-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .adm-ad-preview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 340px) {
+  .econ-ad-slot {
+    padding: 6px 2px 8px;
+  }
+
+  .econ-ad-iframe-banner320x50 {
+    width: 100%;
+    max-width: 320px;
+  }
+
   .site-footer-credit {
     flex-wrap: wrap;
     white-space: normal;

@@ -5,6 +5,69 @@
   var MCQ_BANK = root.ECON_MCQ_BANK || [];
   var LOGIC = root.EconLogic;
   var STORAGE = root.EconStorage;
+  var ADS = root.ECON_ADS;
+
+  var adState = {
+    settings: ADS ? ADS.createDefaultSettings() : null,
+    saving: false,
+    msg: '',
+    error: '',
+    lastTierKey: ''
+  };
+
+  function getViewportWidth() {
+    return typeof window !== 'undefined' ? (window.innerWidth || 1280) : 1280;
+  }
+
+  function renderAdSlot(placementId, pageSection, opts) {
+    if (!ADS || !adState.settings) return '';
+    return ADS.ResponsiveAd(placementId, pageSection, adState.settings, getViewportWidth(), opts);
+  }
+
+  function syncSidebarAd() {
+    var container = document.getElementById('sidebar-ad-container');
+    if (!container) return;
+    if (!ADS || !adState.settings) {
+      container.innerHTML = '';
+      container.hidden = true;
+      document.body.classList.remove('has-sidebar-ad');
+      return;
+    }
+    var html = ADS.ResponsiveAd('sidebar300', state.activeSection, adState.settings, getViewportWidth(), {
+      className: 'econ-ad-sidebar-slot',
+      lazy: false
+    });
+    if (html) {
+      var existingSlot = container.querySelector('.econ-ad-slot[data-econ-ad-unit="banner300x250"]');
+      if (!existingSlot || existingSlot.getAttribute('data-econ-ad-mounted') !== '1') {
+        container.innerHTML = html;
+      }
+      container.hidden = false;
+      document.body.classList.add('has-sidebar-ad');
+    } else {
+      container.innerHTML = '';
+      container.hidden = true;
+      document.body.classList.remove('has-sidebar-ad');
+    }
+  }
+
+  function fetchAdSettings() {
+    if (!ADS) return;
+    fetch('/api/ads/settings', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.settings) {
+          var next = ADS.sanitizeAdSettings(data.settings);
+          if (JSON.stringify(next) !== JSON.stringify(adState.settings)) {
+            adState.settings = next;
+            render();
+          }
+        }
+      })
+      .catch(function () {
+        // Keep safe defaults if network is temporarily unreachable
+      });
+  }
 
   var state = {
     activeSection: 'home',
@@ -758,6 +821,8 @@
     var quickArchivesHtml = quickArchives.map(renderQuickCard).join('');
 
     return (
+      renderAdSlot('homeTop', 'home', { className: 'econ-ad-home-top', lazy: false }) +
+
       '<section class="studio-hero" aria-label="ECON CAMPUS Introduction">' +
         '<div class="studio-hero-grid-bg" aria-hidden="true"></div>' +
         '<div class="studio-hero-inner">' +
@@ -818,7 +883,11 @@
         '</div>' +
       '</section>' +
 
+      renderAdSlot('homeNative', 'home', { className: 'econ-ad-section-gap', lazy: true }) +
+
       renderExamMarksChartSection() +
+
+      renderAdSlot('homeMid300', 'home', { className: 'econ-ad-section-gap', lazy: true }) +
 
       '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
         renderSocialMediaSection(true) +
@@ -1095,6 +1164,8 @@
         '<div class="unit-grid">' + unitTilesHtml + '</div>' +
       '</section>' +
 
+      renderAdSlot('materialsIntro', 'dashboard', { className: 'econ-ad-section-gap', lazy: true }) +
+
       '<section class="dashboard-grid">' +
         '<div class="card">' +
           '<div class="card-header">' +
@@ -1115,7 +1186,9 @@
           '</div>' +
           directoryRowsHtml +
         '</div>' +
-      '</section>'
+      '</section>' +
+
+      renderAdSlot('materialsMid', 'dashboard', { className: 'econ-ad-section-gap', lazy: true })
     );
   }
 
@@ -1236,7 +1309,9 @@
         '</div>' +
         tabsHtml +
       '</div>' +
-      cardsHtml
+      renderAdSlot('materialsIntro', 'lessons', { className: 'econ-ad-section-gap', lazy: false }) +
+      cardsHtml +
+      renderAdSlot('materialsMid', 'lessons', { className: 'econ-ad-section-gap', lazy: true })
     );
   }
 
@@ -1286,6 +1361,7 @@
         '</div>' +
         '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">View By Lesson</button>' +
       '</div>' +
+      renderAdSlot('materialsIntro', state.activeSection, { className: 'econ-ad-section-gap', lazy: false }) +
       '<div class="card">' +
         '<div class="material-table-wrap">' +
           '<table class="data-table">' +
@@ -1301,7 +1377,8 @@
             '<tbody>' + tableRows + '</tbody>' +
           '</table>' +
         '</div>' +
-      '</div>'
+      '</div>' +
+      renderAdSlot('materialsMid', state.activeSection, { className: 'econ-ad-section-gap', lazy: true })
     );
   }
 
@@ -1317,6 +1394,7 @@
         '</div>' +
         '<a href="' + escapeHtml(syllabus.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open in Google Drive ↗</a>' +
       '</div>' +
+      renderAdSlot('papersTop', 'syllabus', { className: 'econ-ad-section-gap', lazy: false }) +
       '<div class="card syllabus-embed-card">' +
         '<div class="syllabus-embed-head">' +
           '<div>' +
@@ -1326,7 +1404,8 @@
           '<button type="button" class="btn btn-secondary btn-sm" data-preview-syllabus="1">Expand Fullscreen</button>' +
         '</div>' +
         '<iframe class="syllabus-iframe" src="' + escapeHtml(embedInfo.embedUrl) + '" title="G.C.E. A/L Economics Full Syllabus PDF" loading="lazy"></iframe>' +
-      '</div>'
+      '</div>' +
+      renderAdSlot('papersBottom', 'syllabus', { className: 'econ-ad-section-gap', lazy: true })
     );
   }
 
@@ -1977,6 +2056,7 @@
         '</div>' +
         '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="mcq-answers">View Lesson MCQ Guides</button>' +
       '</div>' +
+      renderAdSlot('papersTop', state.activeSection, { className: 'econ-ad-section-gap', lazy: false }) +
       '<div class="card">' +
         '<div class="empty-state">' +
           '<div class="empty-state-icon" aria-hidden="true">' +
@@ -1986,7 +2066,8 @@
           '<p class="empty-state-copy">' + escapeHtml(archive.description) + '</p>' +
           '<button type="button" class="btn btn-primary btn-sm" data-nav-section="lessons">Browse Lesson Papers Instead</button>' +
         '</div>' +
-      '</div>'
+      '</div>' +
+      renderAdSlot('papersBottom', state.activeSection, { className: 'econ-ad-section-gap', lazy: true })
     );
   }
 
@@ -2366,6 +2447,9 @@
         recordingSession.recordings = Array.isArray(data.recordings) ? data.recordings : [];
         recordingSession.availableMonths = Array.isArray(data.availableMonths) ? data.availableMonths : [];
         recordingSession.students = Array.isArray(data.students) ? data.students : [];
+        if (ADS && data.adSettings) {
+          adState.settings = ADS.sanitizeAdSettings(data.adSettings);
+        }
         if (recordingSession.token && recordingSession.token !== '__cookie__') {
           persistRecordingSession(recordingSession.staySignedIn);
         }
@@ -3020,6 +3104,7 @@
               '</form>' +
             '</div>' +
           '</div>' +
+          renderAdminAdsPanel() +
           teacherSecurityHtml +
         '</section>'
       );
@@ -3044,6 +3129,114 @@
       '</div>' +
       '<div class="month-groups-stack">' + groupsHtml + '</div>' +
       adminPanelHtml
+    );
+  }
+
+  function renderAdminAdsPanel() {
+    if (!ADS || !adState.settings) return '';
+    var cfg = adState.settings;
+
+    var formatRows = Object.keys(ADS.AD_UNITS).map(function (key) {
+      var unit = ADS.AD_UNITS[key];
+      var checked = cfg.formats[key] ? ' checked' : '';
+      return (
+        '<label class="month-checkbox-chip adm-ad-chip">' +
+          '<input type="checkbox" name="adFormat" value="' + escapeHtml(key) + '"' + checked + ' />' +
+          '<span>' + escapeHtml(unit.label) + '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    var deviceRows = [
+      { id: 'desktop', label: 'Desktop (≥1024px)' },
+      { id: 'tablet', label: 'Tablet (768–1023px)' },
+      { id: 'mobile', label: 'Mobile (<768px)' }
+    ].map(function (d) {
+      var checked = cfg.devices[d.id] ? ' checked' : '';
+      return (
+        '<label class="month-checkbox-chip adm-ad-chip">' +
+          '<input type="checkbox" name="adDevice" value="' + escapeHtml(d.id) + '"' + checked + ' />' +
+          '<span>' + escapeHtml(d.label) + '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    var placementRows = ADS.PLACEMENT_META.map(function (pl) {
+      var checked = cfg.placements[pl.id] ? ' checked' : '';
+      return (
+        '<label class="adm-ad-placement-item">' +
+          '<input type="checkbox" name="adPlacement" value="' + escapeHtml(pl.id) + '"' + checked + ' />' +
+          '<span class="adm-ad-placement-copy">' +
+            '<span class="adm-ad-placement-title">' + escapeHtml(pl.label) + '</span>' +
+            '<span class="adm-ad-placement-desc">' + escapeHtml(pl.desc) + '</span>' +
+          '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    var pageRows = ADS.ELIGIBLE_PAGES.map(function (pg) {
+      var checked = cfg.pages[pg.id] ? ' checked' : '';
+      return (
+        '<label class="month-checkbox-chip adm-ad-chip">' +
+          '<input type="checkbox" name="adPage" value="' + escapeHtml(pg.id) + '"' + checked + ' />' +
+          '<span>' + escapeHtml(pg.label) + '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    var statusHtml = '';
+    if (adState.error) {
+      statusHtml = '<p class="rec-alert is-error">' + escapeHtml(adState.error) + '</p>';
+    } else if (adState.msg) {
+      statusHtml = '<p class="rec-alert is-success">' + escapeHtml(adState.msg) + '</p>';
+    }
+
+    return (
+      '<div class="card admin-ads-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h4 class="card-title">Advertisement Management</h4>' +
+            '<p class="card-subtitle">Control ad formats, placements, target pages, and device visibility. Login, registration, recordings, and admin pages never load ads.</p>' +
+          '</div>' +
+          '<span class="status-text ' + (cfg.enabled ? 'is-emerald' : 'is-amber') + '">' + (cfg.enabled ? 'Ads Active' : 'Ads Paused') + '</span>' +
+        '</div>' +
+        statusHtml +
+        '<form id="admin-ads-form" class="recording-form" novalidate>' +
+          '<label class="month-checkbox-chip adm-ad-master">' +
+            '<input type="checkbox" name="adEnabled" value="1"' + (cfg.enabled ? ' checked' : '') + ' />' +
+            '<span><strong>Enable Advertisements site-wide</strong></span>' +
+          '</label>' +
+          '<div class="adm-ad-section">' +
+            '<span class="form-label">Ad Formats</span>' +
+            '<div class="month-checkbox-row">' + formatRows + '</div>' +
+          '</div>' +
+          '<div class="adm-ad-section">' +
+            '<span class="form-label">Device Visibility</span>' +
+            '<div class="month-checkbox-row">' + deviceRows + '</div>' +
+          '</div>' +
+          '<div class="adm-ad-section">' +
+            '<span class="form-label">Ad Placements</span>' +
+            '<div class="adm-ad-placements-grid">' + placementRows + '</div>' +
+          '</div>' +
+          '<div class="adm-ad-section">' +
+            '<span class="form-label">Pages Displaying Ads</span>' +
+            '<div class="month-checkbox-row">' + pageRows + '</div>' +
+          '</div>' +
+          '<div class="adm-ad-section">' +
+            '<span class="form-label">Placement Size Preview (Wireframe — no live ads loaded in Admin)</span>' +
+            '<div class="adm-ad-preview-grid">' +
+              '<div class="adm-ad-preview-box' + (cfg.enabled && cfg.formats.banner728x90 && cfg.devices.desktop ? ' is-on' : ' is-off') + '"><span>728×90 Leaderboard</span><small>Desktop below nav</small></div>' +
+              '<div class="adm-ad-preview-box' + (cfg.enabled && cfg.formats.banner320x50 && cfg.devices.mobile ? ' is-on' : ' is-off') + '"><span>320×50 Mobile Banner</span><small>Mobile below nav</small></div>' +
+              '<div class="adm-ad-preview-box' + (cfg.enabled && cfg.formats.banner300x250 ? ' is-on' : ' is-off') + '"><span>300×250 Rectangle</span><small>Content &amp; Sidebar</small></div>' +
+              '<div class="adm-ad-preview-box' + (cfg.enabled && cfg.formats.native ? ' is-on' : ' is-off') + '"><span>Native Banner</span><small>Fluid between sections</small></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<button type="submit" class="btn btn-primary btn-sm"' + (adState.saving ? ' disabled' : '') + '>' + (adState.saving ? 'Saving...' : 'Save Ad Settings') + '</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-admin-ads-reset="1">Reset Defaults</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
     );
   }
 
@@ -3129,7 +3322,14 @@
         break;
       default:
         mainEl.innerHTML = renderHomePage();
+        initStudyLibraryReveal();
         break;
+    }
+
+    syncSidebarAd();
+    if (ADS) {
+      adState.lastTierKey = ADS.getDeviceTier(getViewportWidth()) + ':' + (getViewportWidth() >= 1280 ? 'wide' : 'std');
+      ADS.hydrateAds(document, state.activeSection);
     }
   }
 
@@ -3618,6 +3818,31 @@
         return;
       }
 
+      if (event.target.closest('[data-admin-ads-reset]')) {
+        if (!ADS) return;
+        adState.saving = true;
+        adState.msg = '';
+        adState.error = '';
+        render();
+        var defaults = ADS.createDefaultSettings();
+        apiFetch('/api/admin/ads/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ settings: defaults })
+        })
+          .then(function (data) {
+            adState.saving = false;
+            adState.settings = ADS.sanitizeAdSettings(data.settings);
+            adState.msg = 'Advertisement settings reset to defaults.';
+            render();
+          })
+          .catch(function (err) {
+            adState.saving = false;
+            adState.error = err ? err.message : 'Could not reset ad settings.';
+            render();
+          });
+        return;
+      }
+
       if (event.target.closest('[data-admin-regen-recovery]')) {
         recordingSession.error = '';
         recordingSession.successMsg = '';
@@ -3927,6 +4152,54 @@
         return;
       }
 
+      if (form.id === 'admin-ads-form') {
+        if (!ADS) return;
+        var nextFormats = {};
+        Object.keys(ADS.AD_UNITS).forEach(function (k) { nextFormats[k] = false; });
+        formData.getAll('adFormat').forEach(function (k) { nextFormats[String(k)] = true; });
+
+        var nextDevices = { desktop: false, tablet: false, mobile: false };
+        formData.getAll('adDevice').forEach(function (k) { nextDevices[String(k)] = true; });
+
+        var nextPlacements = {};
+        ADS.PLACEMENT_META.forEach(function (p) { nextPlacements[p.id] = false; });
+        formData.getAll('adPlacement').forEach(function (k) { nextPlacements[String(k)] = true; });
+
+        var nextPages = {};
+        ADS.ELIGIBLE_PAGES.forEach(function (pg) { nextPages[pg.id] = false; });
+        formData.getAll('adPage').forEach(function (k) { nextPages[String(k)] = true; });
+
+        var payload = ADS.sanitizeAdSettings({
+          enabled: formData.get('adEnabled') === '1',
+          formats: nextFormats,
+          devices: nextDevices,
+          placements: nextPlacements,
+          pages: nextPages
+        });
+
+        adState.saving = true;
+        adState.msg = '';
+        adState.error = '';
+        render();
+
+        apiFetch('/api/admin/ads/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ settings: payload })
+        })
+          .then(function (data) {
+            adState.saving = false;
+            adState.settings = ADS.sanitizeAdSettings(data.settings);
+            adState.msg = 'Advertisement settings saved.';
+            render();
+          })
+          .catch(function (err) {
+            adState.saving = false;
+            adState.error = err ? err.message : 'Could not save advertisement settings.';
+            render();
+          });
+        return;
+      }
+
       if (form.id === 'admin-recording-form') {
         apiFetch('/api/admin/recordings', {
           method: 'POST',
@@ -4044,6 +4317,19 @@
       }
     });
 
+    var adResizeTimer = null;
+    window.addEventListener('resize', function () {
+      if (!ADS) return;
+      clearTimeout(adResizeTimer);
+      adResizeTimer = setTimeout(function () {
+        var tierKey = ADS.getDeviceTier(getViewportWidth()) + ':' + (getViewportWidth() >= 1280 ? 'wide' : 'std');
+        if (tierKey !== adState.lastTierKey) {
+          render();
+        }
+      }, 180);
+    });
+
+    fetchAdSettings();
     fetchRecordingStatus();
     restoreRecordingSessionOnBoot();
     render();
