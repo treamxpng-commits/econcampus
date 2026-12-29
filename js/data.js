@@ -816,6 +816,23 @@
           ]
         }
       ]
+    },
+    examCountdown: {
+      badge: 'G.C.E. ADVANCED LEVEL',
+      titlePrefix: '2027 A/L exam එකට',
+      titleAccent: 'තව දවස්',
+      subtitlePrefix: 'ඉලක්කය:',
+      subtitleDateSi: '2027 අගෝස්තු 10',
+      subtitleSuffix: '— සාර්ථක සූදානමකට අදම පියවර තබන්න.',
+      targetIso: '2027-08-10T00:00:00+05:30',
+      targetDateLabel: 'Target Date: 2027.08.10',
+      reachedMessageSi: '2027 උසස් පෙළ විභාගය ආරම්භ වී ඇත — සැමට ජය!',
+      labels: {
+        days: 'දවස්',
+        hours: 'පැය',
+        minutes: 'මිනිත්තු',
+        seconds: 'තත්පර'
+      }
     }
   };
 

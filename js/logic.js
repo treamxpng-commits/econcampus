@@ -531,6 +531,91 @@
     return list.slice(0, limit);
   }
 
+  /**
+   * Parses a formatted milestone stat string (e.g. '4,700+') into numeric target and suffix.
+   * @param {string} rawValue
+   * @returns {{ target: number, suffix: string, finalText: string }}
+   */
+  function parseStatValue(rawValue) {
+    var text = String(rawValue == null ? '' : rawValue).trim();
+    var match = text.match(/^([\d,]+)(.*)$/);
+    if (!match) {
+      return { target: 0, suffix: '', finalText: text };
+    }
+    var target = parseInt(match[1].replace(/,/g, ''), 10);
+    if (!isFinite(target) || target < 0) target = 0;
+    return {
+      target: target,
+      suffix: match[2] || '',
+      finalText: text
+    };
+  }
+
+  /**
+   * Computes an ease-out cubic formatted count-up frame string for a milestone stat.
+   * @param {number} target
+   * @param {number} progress
+   * @param {string} suffix
+   * @returns {string}
+   */
+  function formatCountUpValue(target, progress, suffix) {
+    var end = Math.max(0, Math.round(Number(target) || 0));
+    var t = Math.max(0, Math.min(1, Number(progress) || 0));
+    var eased = 1 - Math.pow(1 - t, 3);
+    var current = t >= 1 ? end : Math.round(end * eased);
+    var formatted = current.toLocaleString('en-US');
+    return formatted + (suffix || '');
+  }
+
+  /**
+   * Computes remaining days, hours, minutes, and seconds until a target ISO timestamp.
+   * @param {string} targetIso
+   * @param {number} [nowMs]
+   * @returns {{ totalMs: number, isReached: boolean, days: number, hours: number, minutes: number, seconds: number, daysStr: string, hoursStr: string, minutesStr: string, secondsStr: string }}
+   */
+  function computeExamCountdown(targetIso, nowMs) {
+    var targetMs = Date.parse(String(targetIso || ''));
+    var currentMs = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+    if (!isFinite(targetMs)) {
+      return {
+        totalMs: 0,
+        isReached: true,
+        days: 0,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+        daysStr: '00',
+        hoursStr: '00',
+        minutesStr: '00',
+        secondsStr: '00'
+      };
+    }
+
+    var diffMs = Math.max(0, targetMs - currentMs);
+    var totalSeconds = Math.floor(diffMs / 1000);
+    var days = Math.floor(totalSeconds / 86400);
+    var hours = Math.floor((totalSeconds % 86400) / 3600);
+    var minutes = Math.floor((totalSeconds % 3600) / 60);
+    var seconds = totalSeconds % 60;
+
+    function pad2(n) {
+      return n < 10 ? '0' + n : String(n);
+    }
+
+    return {
+      totalMs: diffMs,
+      isReached: diffMs === 0,
+      days: days,
+      hours: hours,
+      minutes: minutes,
+      seconds: seconds,
+      daysStr: pad2(days),
+      hoursStr: pad2(hours),
+      minutesStr: pad2(minutes),
+      secondsStr: pad2(seconds)
+    };
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -552,7 +637,10 @@
     formatCountdownSeconds: formatCountdownSeconds,
     scoreQuizAttempt: scoreQuizAttempt,
     filterReviewQuestions: filterReviewQuestions,
-    recordMcqAttempt: recordMcqAttempt
+    recordMcqAttempt: recordMcqAttempt,
+    parseStatValue: parseStatValue,
+    formatCountUpValue: formatCountUpValue,
+    computeExamCountdown: computeExamCountdown
   };
 
   if (typeof module !== 'undefined' && module.exports) {

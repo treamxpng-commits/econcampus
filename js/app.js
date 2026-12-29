@@ -412,6 +412,220 @@
     });
   }
 
+  var resultsCounterObserver = null;
+  var resultsCounterRafIds = [];
+  var resultsCounterTimers = [];
+  var resultsCounterPlayedOnVisit = false;
+
+  function cleanupResultsCounterAnimation() {
+    if (resultsCounterObserver) {
+      resultsCounterObserver.disconnect();
+      resultsCounterObserver = null;
+    }
+    while (resultsCounterRafIds.length) {
+      var rid = resultsCounterRafIds.pop();
+      if (typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rid);
+      }
+    }
+    while (resultsCounterTimers.length) {
+      window.clearTimeout(resultsCounterTimers.pop());
+    }
+  }
+
+  function initResultsCounterAnimation() {
+    cleanupResultsCounterAnimation();
+
+    var strip = document.querySelector('.studio-results-strip');
+    if (!strip) return;
+
+    var cells = Array.prototype.slice.call(strip.querySelectorAll('.studio-result-cell'));
+    if (!cells.length) return;
+
+    var reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Show final settled values immediately if reduced motion is preferred,
+    // IntersectionObserver is missing, or the animation already ran during this home visit.
+    if (
+      reduceMotion ||
+      resultsCounterPlayedOnVisit ||
+      typeof window.IntersectionObserver !== 'function' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      cells.forEach(function (cell) {
+        var valEl = cell.querySelector('.studio-result-value');
+        if (valEl) {
+          var finalText = valEl.getAttribute('data-count-final');
+          if (finalText) valEl.textContent = finalText;
+        }
+        cell.classList.remove('is-count-ready', 'is-counting');
+        cell.classList.add('is-count-done');
+      });
+      return;
+    }
+
+    cells.forEach(function (cell) {
+      var valEl = cell.querySelector('.studio-result-value');
+      if (valEl) {
+        var suffix = valEl.getAttribute('data-count-suffix') || '';
+        valEl.textContent = '0' + suffix;
+      }
+      cell.classList.remove('is-counting', 'is-count-done');
+      cell.classList.add('is-count-ready');
+    });
+
+    function runCounterForCell(cell, delayMs) {
+      var valEl = cell.querySelector('.studio-result-value');
+      if (!valEl) return;
+      var target = parseInt(valEl.getAttribute('data-count-target'), 10) || 0;
+      var suffix = valEl.getAttribute('data-count-suffix') || '';
+      var finalText = valEl.getAttribute('data-count-final') || (String(target) + suffix);
+      var duration = parseInt(valEl.getAttribute('data-count-duration'), 10) || 1200;
+
+      var timerId = window.setTimeout(function () {
+        cell.classList.remove('is-count-ready');
+        cell.classList.add('is-counting');
+        var startTime = null;
+
+        function step(timestamp) {
+          if (startTime === null) startTime = timestamp;
+          var progress = Math.min(1, (timestamp - startTime) / duration);
+          valEl.textContent = LOGIC && typeof LOGIC.formatCountUpValue === 'function'
+            ? LOGIC.formatCountUpValue(target, progress, suffix)
+            : (progress >= 1 ? finalText : String(Math.round(target * (1 - Math.pow(1 - progress, 3)))) + suffix);
+
+          if (progress < 1) {
+            resultsCounterRafIds.push(window.requestAnimationFrame(step));
+          } else {
+            valEl.textContent = finalText;
+            cell.classList.remove('is-counting');
+            cell.classList.add('is-count-done');
+          }
+        }
+
+        resultsCounterRafIds.push(window.requestAnimationFrame(step));
+      }, delayMs);
+
+      resultsCounterTimers.push(timerId);
+    }
+
+    function startAllCounters() {
+      if (resultsCounterPlayedOnVisit) return;
+      resultsCounterPlayedOnVisit = true;
+      cells.forEach(function (cell, index) {
+        runCounterForCell(cell, index * 90);
+      });
+    }
+
+    resultsCounterObserver = new window.IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            startAllCounters();
+            resultsCounterObserver.disconnect();
+            resultsCounterObserver = null;
+          }
+        });
+      },
+      { threshold: 0.15 }
+    );
+
+    resultsCounterObserver.observe(strip);
+  }
+
+  var examCountdownTimerId = null;
+
+  function cleanupExamCountdown() {
+    if (examCountdownTimerId !== null) {
+      window.clearInterval(examCountdownTimerId);
+      examCountdownTimerId = null;
+    }
+  }
+
+  function renderExamCountdownSection() {
+    var cfg = DATA && DATA.examCountdown;
+    if (!cfg) return '';
+    var parts = LOGIC && typeof LOGIC.computeExamCountdown === 'function'
+      ? LOGIC.computeExamCountdown(cfg.targetIso, Date.now())
+      : { daysStr: '00', hoursStr: '00', minutesStr: '00', secondsStr: '00', isReached: false };
+
+    var units = [
+      { key: 'days', value: parts.daysStr, label: cfg.labels.days },
+      { key: 'hours', value: parts.hoursStr, label: cfg.labels.hours },
+      { key: 'minutes', value: parts.minutesStr, label: cfg.labels.minutes },
+      { key: 'seconds', value: parts.secondsStr, label: cfg.labels.seconds }
+    ];
+
+    var cardsHtml = units.map(function (u) {
+      return (
+        '<div class="al-countdown-card" data-countdown-unit="' + escapeHtml(u.key) + '">' +
+          '<div class="al-countdown-value tabular" data-countdown-val="' + escapeHtml(u.key) + '">' + escapeHtml(u.value) + '</div>' +
+          '<div class="al-countdown-label">' + escapeHtml(u.label) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<section class="home-preview-section al-countdown-section" aria-label="2027 A/L Exam Countdown">' +
+        '<div class="al-countdown-shell" data-countdown-target="' + escapeHtml(cfg.targetIso) + '">' +
+          '<div class="al-countdown-badge">' + escapeHtml(cfg.badge) + '</div>' +
+          '<h2 class="al-countdown-title">' +
+            '<span class="al-countdown-title-white">' + escapeHtml(cfg.titlePrefix) + ' </span>' +
+            '<span class="al-countdown-title-gold">' + escapeHtml(cfg.titleAccent) + '</span>' +
+          '</h2>' +
+          '<p class="al-countdown-subtitle">' +
+            escapeHtml(cfg.subtitlePrefix) + ' ' +
+            '<span class="al-countdown-subtitle-gold">' + escapeHtml(cfg.subtitleDateSi) + '</span> ' +
+            escapeHtml(cfg.subtitleSuffix) +
+          '</p>' +
+          '<div class="al-countdown-grid" role="timer" aria-live="off" aria-atomic="true">' +
+            cardsHtml +
+          '</div>' +
+          (parts.isReached
+            ? '<div class="al-countdown-reached">' + escapeHtml(cfg.reachedMessageSi) + '</div>'
+            : '<div class="al-countdown-target">' + escapeHtml(cfg.targetDateLabel) + '</div>') +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function initExamCountdown() {
+    cleanupExamCountdown();
+    var cfg = DATA && DATA.examCountdown;
+    var shell = document.querySelector('.al-countdown-shell[data-countdown-target]');
+    if (!cfg || !shell || !LOGIC || typeof LOGIC.computeExamCountdown !== 'function') return;
+
+    function tick() {
+      var parts = LOGIC.computeExamCountdown(cfg.targetIso, Date.now());
+      var map = {
+        days: parts.daysStr,
+        hours: parts.hoursStr,
+        minutes: parts.minutesStr,
+        seconds: parts.secondsStr
+      };
+      Object.keys(map).forEach(function (key) {
+        var el = shell.querySelector('[data-countdown-val="' + key + '"]');
+        if (el && el.textContent !== map[key]) {
+          el.textContent = map[key];
+          var card = el.closest('.al-countdown-card');
+          if (card) {
+            card.classList.remove('is-tick');
+            void card.offsetWidth;
+            card.classList.add('is-tick');
+          }
+        }
+      });
+      if (parts.isReached) {
+        cleanupExamCountdown();
+      }
+    }
+
+    tick();
+    examCountdownTimerId = window.setInterval(tick, 1000);
+  }
+
   function triggerSectionTransition() {
     var mainEl = document.getElementById('main-content');
     if (mainEl) {
@@ -691,16 +905,26 @@
 
   function renderHomePage() {
     var classResults = [
-      { value: '4,700+', labelSi: 'සමස්ත A සාමාර්ථ', labelEn: 'Total A Grades' },
-      { value: '3+', labelSi: 'දිවයිනේ ප්‍රමුඛ ස්ථාන', labelEn: 'Island Top Ranks' },
-      { value: '11+', labelSi: 'දිස්ත්‍රික් ප්‍රථමයින්', labelEn: 'District 1st Ranks' },
-      { value: '84+', labelSi: 'දිස්ත්‍රික් මුල් 10 අතර', labelEn: 'District Top 10 Ranks' }
+      { value: '4,700+', duration: 1550, labelSi: 'සමස්ත A සාමාර්ථ', labelEn: 'Total A Grades' },
+      { value: '3+', duration: 900, labelSi: 'දිවයිනේ ප්‍රමුඛ ස්ථාන', labelEn: 'Island Top Ranks' },
+      { value: '11+', duration: 1100, labelSi: 'දිස්ත්‍රික් ප්‍රථමයින්', labelEn: 'District 1st Ranks' },
+      { value: '84+', duration: 1300, labelSi: 'දිස්ත්‍රික් මුල් 10 අතර', labelEn: 'District Top 10 Ranks' }
     ];
 
     var resultsHtml = classResults.map(function (item) {
+      var parsed = LOGIC && typeof LOGIC.parseStatValue === 'function'
+        ? LOGIC.parseStatValue(item.value)
+        : { target: 0, suffix: '', finalText: item.value };
       return (
         '<div class="studio-result-cell">' +
-          '<div class="studio-result-value tabular">' + escapeHtml(item.value) + '</div>' +
+          '<div class="studio-result-value tabular"' +
+            ' data-count-target="' + escapeHtml(String(parsed.target)) + '"' +
+            ' data-count-suffix="' + escapeHtml(parsed.suffix) + '"' +
+            ' data-count-final="' + escapeHtml(item.value) + '"' +
+            ' data-count-duration="' + escapeHtml(String(item.duration)) + '"' +
+            ' aria-label="' + escapeHtml(item.value) + '">' +
+            escapeHtml(item.value) +
+          '</div>' +
           '<div class="studio-result-si">' + escapeHtml(item.labelSi) + '</div>' +
           '<div class="studio-result-en">' + escapeHtml(item.labelEn) + '</div>' +
         '</div>'
@@ -888,6 +1112,8 @@
       renderExamMarksChartSection() +
 
       renderAdSlot('homeMid300', 'home', { className: 'econ-ad-section-gap', lazy: true }) +
+
+      renderExamCountdownSection() +
 
       '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
         renderSocialMediaSection(true) +
@@ -3260,11 +3486,19 @@
       btn.classList.toggle('is-active', btn.getAttribute('data-nav') === state.activeSection);
     });
 
+    if (state.activeSection !== 'home') {
+      cleanupResultsCounterAnimation();
+      cleanupExamCountdown();
+      resultsCounterPlayedOnVisit = false;
+    }
+
     var mainEl = document.getElementById('main-content');
     switch (state.activeSection) {
       case 'home':
         mainEl.innerHTML = renderHomePage();
         initStudyLibraryReveal();
+        initResultsCounterAnimation();
+        initExamCountdown();
         break;
       case 'dashboard':
         mainEl.innerHTML = renderDashboard();
@@ -3323,6 +3557,8 @@
       default:
         mainEl.innerHTML = renderHomePage();
         initStudyLibraryReveal();
+        initResultsCounterAnimation();
+        initExamCountdown();
         break;
     }
 

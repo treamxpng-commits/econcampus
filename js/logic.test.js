@@ -400,3 +400,52 @@ test('ECON_ADS srcdoc builders and all 5 reusable ad components output isolated 
   const mobileTop = ECON_ADS.ResponsiveAd('homeTop', 'home', defaults, 360);
   assert.ok(mobileTop.includes('data-econ-ad-unit="banner320x50"'));
 });
+
+test('parseStatValue and formatCountUpValue format milestone stats accurately with easing', () => {
+  assert.deepEqual(EconLogic.parseStatValue('4,700+'), { target: 4700, suffix: '+', finalText: '4,700+' });
+  assert.deepEqual(EconLogic.parseStatValue('3+'), { target: 3, suffix: '+', finalText: '3+' });
+  assert.deepEqual(EconLogic.parseStatValue('11+'), { target: 11, suffix: '+', finalText: '11+' });
+  assert.deepEqual(EconLogic.parseStatValue('84+'), { target: 84, suffix: '+', finalText: '84+' });
+
+  assert.equal(EconLogic.formatCountUpValue(4700, 0, '+'), '0+');
+  assert.equal(EconLogic.formatCountUpValue(4700, 1, '+'), '4,700+');
+  assert.equal(EconLogic.formatCountUpValue(4700, 1.4, '+'), '4,700+');
+  assert.equal(EconLogic.formatCountUpValue(84, -0.2, '+'), '0+');
+  // Ease-out cubic at t=0.5 is 1 - 0.5^3 = 0.875 -> 4700 * 0.875 = 4112.5 -> 4,113+
+  assert.equal(EconLogic.formatCountUpValue(4700, 0.5, '+'), '4,113+');
+  assert.equal(EconLogic.formatCountUpValue(3, 1, '+'), '3+');
+});
+
+test('computeExamCountdown calculates exact Sri Lanka target delta, zero-pads, and clamps past dates', () => {
+  const target = '2027-08-10T00:00:00+05:30';
+  const targetMs = Date.parse(target);
+  const sampleNow = targetMs - (((223 * 86400) + (9 * 3600) + (28 * 60) + 51) * 1000);
+
+  const res = EconLogic.computeExamCountdown(target, sampleNow);
+  assert.equal(res.isReached, false);
+  assert.equal(res.days, 223);
+  assert.equal(res.hours, 9);
+  assert.equal(res.minutes, 28);
+  assert.equal(res.seconds, 51);
+  assert.equal(res.daysStr, '223');
+  assert.equal(res.hoursStr, '09');
+  assert.equal(res.minutesStr, '28');
+  assert.equal(res.secondsStr, '51');
+
+  const singleDigitNow = targetMs - (((5 * 86400) + (2 * 3600) + (4 * 60) + 7) * 1000);
+  const padRes = EconLogic.computeExamCountdown(target, singleDigitNow);
+  assert.equal(padRes.daysStr, '05');
+  assert.equal(padRes.hoursStr, '02');
+  assert.equal(padRes.minutesStr, '04');
+  assert.equal(padRes.secondsStr, '07');
+
+  const pastRes = EconLogic.computeExamCountdown(target, targetMs + 60000);
+  assert.equal(pastRes.isReached, true);
+  assert.equal(pastRes.totalMs, 0);
+  assert.equal(pastRes.daysStr, '00');
+  assert.equal(pastRes.hoursStr, '00');
+  assert.equal(pastRes.minutesStr, '00');
+  assert.equal(pastRes.secondsStr, '00');
+});
+
+
