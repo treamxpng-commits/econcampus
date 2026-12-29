@@ -448,4 +448,93 @@ test('computeExamCountdown calculates exact Sri Lanka target delta, zero-pads, a
   assert.equal(pastRes.secondsStr, '00');
 });
 
+test('validateHttpsUrl enforces HTTPS-only safe URLs and handles empty input', () => {
+  assert.equal(EconLogic.validateHttpsUrl(''), null);
+  assert.equal(EconLogic.validateHttpsUrl(null), null);
+  assert.equal(EconLogic.validateHttpsUrl('https://drive.google.com/file/d/abc123/view'), 'https://drive.google.com/file/d/abc123/view');
+  assert.equal(EconLogic.validateHttpsUrl('http://example.com/file.pdf'), false);
+  assert.equal(EconLogic.validateHttpsUrl('javascript:alert(1)'), false);
+  assert.equal(EconLogic.validateHttpsUrl('data:text/html,hi'), false);
+});
 
+test('applyLibraryOverrides updates syllabus, lessons, and archives and cleanly reverts when cleared', () => {
+  const sampleData = {
+    fullSyllabus: { url: 'https://drive.google.com/file/d/defaultSyl/view' },
+    lessons: [
+      {
+        id: 5,
+        resources: {
+          readingBook: { label: 'Reading Book', url: null, status: 'coming_soon' },
+          mcqAnswers: { label: 'MCQ', url: 'https://drive.google.com/file/d/defaultMcq/view', status: 'available' }
+        }
+      }
+    ],
+    paperArchives: {
+      pastPapers: { items: [] }
+    }
+  };
+  const baseline = {
+    fullSyllabusUrl: sampleData.fullSyllabus.url,
+    lessons: {
+      '5': {
+        readingBook: { url: null, status: 'coming_soon' },
+        mcqAnswers: { url: 'https://drive.google.com/file/d/defaultMcq/view', status: 'available' }
+      }
+    },
+    archives: { pastPapers: [] }
+  };
+
+  EconLogic.applyLibraryOverrides(sampleData, baseline, {
+    syllabusUrl: 'https://drive.google.com/file/d/customSyl/view',
+    lessons: {
+      '5': {
+        readingBook: { url: 'https://drive.google.com/file/d/newBook/view', status: 'available' }
+      }
+    },
+    archives: {
+      pastPapers: [{ id: 'p1', title: '2024 A/L Paper', year: '2024', url: 'https://drive.google.com/file/d/p2024/view' }]
+    }
+  });
+
+  assert.equal(sampleData.fullSyllabus.url, 'https://drive.google.com/file/d/customSyl/view');
+  assert.equal(sampleData.lessons[0].resources.readingBook.status, 'available');
+  assert.equal(sampleData.lessons[0].resources.readingBook.url, 'https://drive.google.com/file/d/newBook/view');
+  assert.equal(sampleData.paperArchives.pastPapers.items.length, 1);
+  assert.equal(sampleData.paperArchives.pastPapers.items[0].title, '2024 A/L Paper');
+
+  // Clearing overrides restores baseline
+  EconLogic.applyLibraryOverrides(sampleData, baseline, { syllabusUrl: null, lessons: {}, archives: {} });
+  assert.equal(sampleData.fullSyllabus.url, 'https://drive.google.com/file/d/defaultSyl/view');
+  assert.equal(sampleData.lessons[0].resources.readingBook.status, 'coming_soon');
+  assert.equal(sampleData.lessons[0].resources.readingBook.url, null);
+  assert.equal(sampleData.paperArchives.pastPapers.items.length, 0);
+});
+
+test('mergeStudentProgress deduplicates completed IDs, recent items, and sorts MCQ attempts newest first', () => {
+  const merged = EconLogic.mergeStudentProgress(
+    {
+      completedIds: [1, 3, 99],
+      recent: [{ lessonId: 1, resourceLabel: 'Reading Book', url: 'https://a' }],
+      mcqAttempts: [{ id: 'old', total: 50, score: 25, completedAt: '2026-12-01T00:00:00Z' }]
+    },
+    {
+      completedIds: [2, 3, 0],
+      recent: [
+        { lessonId: 1, resourceLabel: 'Reading Book', url: 'https://a' },
+        { lessonId: 2, resourceLabel: 'Short Note', url: 'https://b' }
+      ],
+      mcqAttempts: [
+        { id: 'old', total: 50, score: 25, completedAt: '2026-12-01T00:00:00Z' },
+        { id: 'new', total: 50, score: 40, completedAt: '2026-12-10T00:00:00Z' }
+      ]
+    }
+  );
+
+  assert.deepEqual(merged.completedIds, [1, 2, 3]);
+  assert.equal(merged.recent.length, 2);
+  assert.equal(merged.mcqAttempts.length, 2);
+  assert.equal(merged.mcqAttempts[0].id, 'new');
+  assert.equal(EconLogic.formatSlipStatusLabel('approved').tone, 'is-emerald');
+  assert.equal(EconLogic.formatSlipStatusLabel('rejected').tone, 'is-rose');
+  assert.equal(EconLogic.formatSlipStatusLabel('pending').tone, 'is-amber');
+});

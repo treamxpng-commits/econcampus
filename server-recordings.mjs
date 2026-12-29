@@ -58,6 +58,23 @@ const TEACHER_ADMIN_PHONES = new Set(['0729429295', '0713429295', '0706444353'])
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const VALID_RECORDING_BATCHES = new Set(['all', '2028', '2027', '7teen']);
+const VALID_ARCHIVE_KEYS = new Set([
+  'pastPapers',
+  'markingSchemes',
+  'provincePapers',
+  'govQuestionsAnswers',
+  'termExamQuestionsAnswers'
+]);
+const VALID_RESOURCE_KEYS = new Set([
+  'readingBook',
+  'lessonPaper',
+  'memoryBook',
+  'shortNote',
+  'mcqAnswers'
+]);
+const VALID_SLIP_STATUSES = new Set(['pending', 'approved', 'rejected']);
+const SLIP_MAX_BODY_BYTES = 1536 * 1024;
+const SLIP_MAX_DATA_URL_LENGTH = 1200 * 1024;
 const SEED_2027_DEC_ID = '2027-dec-lesson08-v1';
 const SEED_2027_DEC_FREE_ALL_ID = '2027-dec-lesson08-free-all-v1';
 const DEC_2027_LESSON08_PDF = 'https://drive.google.com/file/d/1JPtb4aqrnOQa3aVkVqjj1DEQuiqUgoS4/view?usp=drive_link';
@@ -509,13 +526,268 @@ function buildClearSessionCookieHeader(req) {
 
 const KV_DB_KEY = 'econ_campus:recordings_db_v1';
 
+function sanitizeLibraryOverrides(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  let syllabusUrl = null;
+  if (input.syllabusUrl) {
+    const validated = sanitizeHttpsUrl(input.syllabusUrl);
+    if (validated && typeof validated === 'string') {
+      syllabusUrl = validated;
+    }
+  }
+
+  const lessons = {};
+  if (input.lessons && typeof input.lessons === 'object' && !Array.isArray(input.lessons)) {
+    for (const [lessonKey, unitVal] of Object.entries(input.lessons)) {
+      const lessonId = Number(lessonKey);
+      if (!Number.isInteger(lessonId) || lessonId < 1 || lessonId > 12) continue;
+      if (!unitVal || typeof unitVal !== 'object' || Array.isArray(unitVal)) continue;
+      const cleanUnit = {};
+      for (const [resKey, resVal] of Object.entries(unitVal)) {
+        if (!VALID_RESOURCE_KEYS.has(resKey)) continue;
+        if (!resVal || typeof resVal !== 'object' || Array.isArray(resVal)) continue;
+        const cleanUrl = sanitizeHttpsUrl(resVal.url);
+        const status = resVal.status === 'coming_soon' ? 'coming_soon' : 'available';
+        if (cleanUrl && typeof cleanUrl === 'string') {
+          cleanUnit[resKey] = { url: cleanUrl, status };
+        } else if (status === 'coming_soon') {
+          cleanUnit[resKey] = { url: null, status: 'coming_soon' };
+        }
+      }
+      if (Object.keys(cleanUnit).length > 0) {
+        lessons[String(lessonId)] = cleanUnit;
+      }
+    }
+  }
+
+  const archives = {};
+  if (input.archives && typeof input.archives === 'object' && !Array.isArray(input.archives)) {
+    for (const [archKey, itemsVal] of Object.entries(input.archives)) {
+      if (!VALID_ARCHIVE_KEYS.has(archKey) || !Array.isArray(itemsVal)) continue;
+      const cleanItems = [];
+      for (const item of itemsVal.slice(0, 50)) {
+        if (!item || typeof item !== 'object') continue;
+        const cleanUrl = sanitizeHttpsUrl(item.url);
+        if (!cleanUrl || typeof cleanUrl !== 'string') continue;
+        const title = typeof item.title === 'string' ? item.title.trim().slice(0, 120) : '';
+        if (!title) continue;
+        const year = typeof item.year === 'string' ? item.year.trim().slice(0, 20) : '';
+        const id = typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(item.id)
+          ? item.id
+          : `arch-${crypto.randomUUID().slice(0, 8)}`;
+        cleanItems.push({ id, title, url: cleanUrl, year });
+      }
+      if (cleanItems.length > 0) {
+        archives[archKey] = cleanItems;
+      }
+    }
+  }
+
+  return {
+    syllabusUrl,
+    lessons,
+    archives,
+    updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : null
+  };
+}
+
+function validateStrictLibraryOverrides(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { error: 'Invalid library links payload.' };
+  }
+
+  let syllabusUrl = null;
+  if (raw.syllabusUrl !== undefined && raw.syllabusUrl !== null && String(raw.syllabusUrl).trim() !== '') {
+    const valid = sanitizeHttpsUrl(raw.syllabusUrl);
+    if (valid === false) {
+      return { error: 'Full Syllabus PDF URL must be a valid https:// link.' };
+    }
+    syllabusUrl = valid;
+  }
+
+  const lessons = {};
+  if (raw.lessons !== undefined) {
+    if (!raw.lessons || typeof raw.lessons !== 'object' || Array.isArray(raw.lessons)) {
+      return { error: 'Invalid lessons override map.' };
+    }
+    for (const [lessonKey, unitVal] of Object.entries(raw.lessons)) {
+      const lessonId = Number(lessonKey);
+      if (!Number.isInteger(lessonId) || lessonId < 1 || lessonId > 12) {
+        return { error: `Invalid lesson ID: ${lessonKey}.` };
+      }
+      if (!unitVal || typeof unitVal !== 'object' || Array.isArray(unitVal)) continue;
+      const cleanUnit = {};
+      for (const [resKey, resVal] of Object.entries(unitVal)) {
+        if (!VALID_RESOURCE_KEYS.has(resKey)) {
+          return { error: `Invalid resource key: ${resKey}.` };
+        }
+        if (!resVal || typeof resVal !== 'object') continue;
+        const validUrl = sanitizeHttpsUrl(resVal.url);
+        if (validUrl === false) {
+          return { error: `Lesson ${lessonId} (${resKey}) URL must be a valid https:// link.` };
+        }
+        const status = resVal.status === 'coming_soon' ? 'coming_soon' : 'available';
+        if (validUrl) {
+          cleanUnit[resKey] = { url: validUrl, status };
+        } else if (status === 'coming_soon') {
+          cleanUnit[resKey] = { url: null, status: 'coming_soon' };
+        }
+      }
+      if (Object.keys(cleanUnit).length > 0) {
+        lessons[String(lessonId)] = cleanUnit;
+      }
+    }
+  }
+
+  const archives = {};
+  if (raw.archives !== undefined) {
+    if (!raw.archives || typeof raw.archives !== 'object' || Array.isArray(raw.archives)) {
+      return { error: 'Invalid archives override map.' };
+    }
+    for (const [archKey, itemsVal] of Object.entries(raw.archives)) {
+      if (!VALID_ARCHIVE_KEYS.has(archKey)) {
+        return { error: `Invalid archive section: ${archKey}.` };
+      }
+      if (!Array.isArray(itemsVal)) {
+        return { error: `Archive items for ${archKey} must be a list.` };
+      }
+      const cleanItems = [];
+      for (const item of itemsVal.slice(0, 50)) {
+        if (!item || typeof item !== 'object') continue;
+        const validUrl = sanitizeHttpsUrl(item.url);
+        if (validUrl === false || !validUrl) {
+          return { error: `Every PDF item in ${archKey} must have a valid https:// link.` };
+        }
+        const title = typeof item.title === 'string' ? item.title.trim().slice(0, 120) : '';
+        if (!title) {
+          return { error: `Every PDF item in ${archKey} must include a title.` };
+        }
+        const year = typeof item.year === 'string' ? item.year.trim().slice(0, 20) : '';
+        const id = typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(item.id)
+          ? item.id
+          : `arch-${crypto.randomUUID().slice(0, 8)}`;
+        cleanItems.push({ id, title, url: validUrl, year });
+      }
+      if (cleanItems.length > 0) {
+        archives[archKey] = cleanItems;
+      }
+    }
+  }
+
+  return {
+    overrides: {
+      syllabusUrl,
+      lessons,
+      archives,
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
+function sanitizeStudentProgress(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const completedSet = new Set();
+  if (Array.isArray(input.completedIds)) {
+    input.completedIds.forEach((id) => {
+      const n = Math.floor(Number(id));
+      if (n >= 1 && n <= 12) completedSet.add(n);
+    });
+  }
+  const completedIds = Array.from(completedSet).sort((a, b) => a - b);
+
+  const recent = [];
+  if (Array.isArray(input.recent)) {
+    for (const item of input.recent.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue;
+      const lessonId = Math.floor(Number(item.lessonId));
+      if (!(lessonId >= 1 && lessonId <= 12)) continue;
+      const validUrl = sanitizeHttpsUrl(item.url);
+      if (validUrl === false) continue;
+      recent.push({
+        lessonId,
+        lessonCode: typeof item.lessonCode === 'string' ? item.lessonCode.trim().slice(0, 24) : `LESSON ${String(lessonId).padStart(2, '0')}`,
+        titleSi: typeof item.titleSi === 'string' ? item.titleSi.trim().slice(0, 120) : '',
+        resourceLabel: typeof item.resourceLabel === 'string' ? item.resourceLabel.trim().slice(0, 80) : 'Resource',
+        url: validUrl || null
+      });
+    }
+  }
+
+  const mcqAttempts = [];
+  if (Array.isArray(input.mcqAttempts)) {
+    for (const att of input.mcqAttempts.slice(0, 10)) {
+      if (!att || typeof att !== 'object') continue;
+      const total = Math.floor(Number(att.total));
+      const score = Math.floor(Number(att.score));
+      if (!(total > 0 && total <= 100)) continue;
+      if (!(score >= 0 && score <= total)) continue;
+      const percentage = Math.max(0, Math.min(100, Math.round((score / total) * 100)));
+      const gradeBand = ['A', 'B', 'C', 'S', 'W'].includes(att.gradeBand) ? att.gradeBand : (
+        percentage >= 75 ? 'A' : percentage >= 65 ? 'B' : percentage >= 55 ? 'C' : percentage >= 35 ? 'S' : 'W'
+      );
+      mcqAttempts.push({
+        id: typeof att.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(att.id) ? att.id : `att-${Date.now()}-${mcqAttempts.length}`,
+        mode: att.mode === 'lesson-drill' ? 'lesson-drill' : 'full-50',
+        lessonId: att.lessonId != null && Number.isInteger(Number(att.lessonId)) ? Number(att.lessonId) : null,
+        title: typeof att.title === 'string' ? att.title.trim().slice(0, 100) : 'MCQ Quiz',
+        score,
+        total,
+        percentage,
+        gradeBand,
+        durationSec: Math.max(0, Math.min(86400, Math.floor(Number(att.durationSec) || 0))),
+        autoSubmitted: Boolean(att.autoSubmitted),
+        completedAt: typeof att.completedAt === 'string' ? att.completedAt.slice(0, 40) : new Date().toISOString()
+      });
+    }
+  }
+
+  return {
+    completedIds,
+    recent,
+    mcqAttempts,
+    updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : new Date().toISOString()
+  };
+}
+
+function validateSlipImageDataUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > SLIP_MAX_DATA_URL_LENGTH) return false;
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return false;
+  }
+  return trimmed;
+}
+
+function sanitizePaymentSlip(slip, studentMap) {
+  if (!slip || typeof slip !== 'object') return null;
+  const stu = studentMap ? studentMap.get(slip.studentPhone) : null;
+  return {
+    id: slip.id,
+    studentPhone: slip.studentPhone,
+    studentName: (stu && stu.name) || slip.studentName || 'Student',
+    batch: (stu && stu.batch) || slip.batch || '',
+    month: slip.month,
+    amount: typeof slip.amount === 'string' ? slip.amount : '',
+    note: typeof slip.note === 'string' ? slip.note : '',
+    slipDataUrl: typeof slip.slipDataUrl === 'string' ? slip.slipDataUrl : null,
+    status: VALID_SLIP_STATUSES.has(slip.status) ? slip.status : 'pending',
+    adminNote: typeof slip.adminNote === 'string' ? slip.adminNote : '',
+    submittedAt: slip.submittedAt,
+    reviewedAt: slip.reviewedAt || null
+  };
+}
+
 function createInitialDb() {
   return {
     adminAuth: null,
     students: [],
     recordings: DEFAULT_RECORDINGS.map((rec) => ({ ...rec })),
     appliedSeeds: [SEED_2027_DEC_ID, SEED_2027_DEC_FREE_ALL_ID],
-    adSettings: sanitizeAdSettings(null)
+    adSettings: sanitizeAdSettings(null),
+    paymentSlips: [],
+    libraryOverrides: sanitizeLibraryOverrides(null)
   };
 }
 
@@ -559,6 +831,8 @@ function normalizeLoadedDb(parsed) {
     recordings,
     appliedSeeds,
     adSettings: sanitizeAdSettings(parsed && parsed.adSettings),
+    paymentSlips: Array.isArray(parsed && parsed.paymentSlips) ? parsed.paymentSlips : [],
+    libraryOverrides: sanitizeLibraryOverrides(parsed && parsed.libraryOverrides),
     _migrated: migrated
   };
 }
@@ -731,11 +1005,14 @@ export function createRecordingsService(baseDir, options = {}) {
     res.end(JSON.stringify(payload));
   }
 
-  function readJsonBody(req) {
+  function readJsonBody(req, maxBytes = 64 * 1024) {
     if (req.body !== undefined) {
       if (req.body === null) return Promise.resolve({});
       if (typeof req.body === 'string') {
         if (!req.body.trim()) return Promise.resolve({});
+        if (Buffer.byteLength(req.body, 'utf8') > maxBytes) {
+          return Promise.reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
+        }
         try {
           const parsed = JSON.parse(req.body);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -757,7 +1034,7 @@ export function createRecordingsService(baseDir, options = {}) {
       const chunks = [];
       req.on('data', (chunk) => {
         totalBytes += chunk.length;
-        if (totalBytes > 64 * 1024) {
+        if (totalBytes > maxBytes) {
           reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
           req.destroy();
           return;
@@ -872,6 +1149,10 @@ export function createRecordingsService(baseDir, options = {}) {
       .filter(isValidMonthKey)
       .sort((a, b) => b.localeCompare(a));
 
+    const pendingSlipsCount = isAdmin
+      ? (Array.isArray(db.paymentSlips) ? db.paymentSlips.filter((s) => s && s.status === 'pending').length : 0)
+      : undefined;
+
     return {
       user: isAdmin
         ? { role: 'admin', name: 'Teacher Admin' }
@@ -885,14 +1166,22 @@ export function createRecordingsService(baseDir, options = {}) {
       availableMonths,
       recordings: items,
       students: isAdmin ? db.students.map(sanitizeStudent) : undefined,
-      adSettings: isAdmin ? sanitizeAdSettings(db.adSettings) : undefined
+      adSettings: isAdmin ? sanitizeAdSettings(db.adSettings) : undefined,
+      libraryOverrides: isAdmin ? sanitizeLibraryOverrides(db.libraryOverrides) : undefined,
+      pendingSlipsCount
     };
   }
 
-  return async function handleApiRequest(req, res, urlPath) {
+  return async function handleApiRequest(req, res, rawUrlPath) {
+    const urlPath = String(rawUrlPath || '/').split('?')[0];
     try {
+      const maxBodyBytes = (req.method === 'POST' && urlPath === '/api/student/slips')
+        ? SLIP_MAX_BODY_BYTES
+        : (req.method === 'PUT' && urlPath === '/api/admin/library/links')
+          ? 256 * 1024
+          : 64 * 1024;
       const bodyPromise = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH'
-        ? readJsonBody(req)
+        ? readJsonBody(req, maxBodyBytes)
         : Promise.resolve({});
       bodyPromise.catch(() => {});
 
@@ -936,6 +1225,244 @@ export function createRecordingsService(baseDir, options = {}) {
         db.adSettings = sanitizeAdSettings(incoming);
         await writeDb(db);
         sendJson(res, 200, { settings: db.adSettings });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/library/links') {
+        sendJson(res, 200, { overrides: sanitizeLibraryOverrides(db.libraryOverrides) });
+        return;
+      }
+
+      if (req.method === 'PUT' && urlPath === '/api/admin/library/links') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        const body = await bodyPromise;
+        const incoming = body && typeof body === 'object' && body.overrides ? body.overrides : body;
+        const validated = validateStrictLibraryOverrides(incoming);
+        if (validated.error) {
+          sendJson(res, 400, { error: validated.error });
+          return;
+        }
+        db.libraryOverrides = validated.overrides;
+        await writeDb(db);
+        sendJson(res, 200, { overrides: db.libraryOverrides });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/student/progress') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'student') {
+          sendJson(res, 403, { error: 'Student account required.' });
+          return;
+        }
+        const student = db.students.find((s) => s.phone === authUser.phone);
+        if (!student) {
+          sendJson(res, 404, { error: 'Student account not found.' });
+          return;
+        }
+        sendJson(res, 200, { progress: sanitizeStudentProgress(student.progress) });
+        return;
+      }
+
+      if (req.method === 'PUT' && urlPath === '/api/student/progress') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'student') {
+          sendJson(res, 403, { error: 'Student account required.' });
+          return;
+        }
+        const student = db.students.find((s) => s.phone === authUser.phone);
+        if (!student) {
+          sendJson(res, 404, { error: 'Student account not found.' });
+          return;
+        }
+        const body = await bodyPromise;
+        const cleanProgress = sanitizeStudentProgress({
+          completedIds: body.completedIds,
+          recent: body.recent,
+          mcqAttempts: body.mcqAttempts,
+          updatedAt: new Date().toISOString()
+        });
+        student.progress = cleanProgress;
+        await writeDb(db);
+        sendJson(res, 200, { progress: cleanProgress });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/student/slips') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'student') {
+          sendJson(res, 403, { error: 'Student account required.' });
+          return;
+        }
+        const studentMap = new Map(db.students.map((s) => [s.phone, s]));
+        const slips = (Array.isArray(db.paymentSlips) ? db.paymentSlips : [])
+          .filter((s) => s && s.studentPhone === authUser.phone)
+          .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))
+          .map((s) => sanitizePaymentSlip(s, studentMap));
+        sendJson(res, 200, { slips });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/student/slips') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'student') {
+          sendJson(res, 403, { error: 'Student account required.' });
+          return;
+        }
+        const body = await bodyPromise;
+        const month = typeof body.month === 'string' ? body.month.trim() : '';
+        const amount = body.amount != null ? String(body.amount).trim().slice(0, 32) : '';
+        const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+        const validatedSlipImage = validateSlipImageDataUrl(body.slipDataUrl);
+
+        if (!isValidMonthKey(month)) {
+          sendJson(res, 400, { error: 'Select a valid payment month (YYYY-MM).' });
+          return;
+        }
+        if (validatedSlipImage === false) {
+          sendJson(res, 400, { error: 'Payment slip image must be a JPG, PNG, or WebP image under 900 KB.' });
+          return;
+        }
+        if (!validatedSlipImage && note.length < 4) {
+          sendJson(res, 400, { error: 'Upload a payment slip image or enter a bank transfer reference note.' });
+          return;
+        }
+
+        if (!Array.isArray(db.paymentSlips)) {
+          db.paymentSlips = [];
+        }
+        const existingPending = db.paymentSlips.find(
+          (s) => s && s.studentPhone === authUser.phone && s.month === month && s.status === 'pending'
+        );
+        const nowIso = new Date().toISOString();
+        let savedSlip;
+        if (existingPending) {
+          existingPending.amount = amount;
+          existingPending.note = note;
+          if (validatedSlipImage) {
+            existingPending.slipDataUrl = validatedSlipImage;
+          }
+          existingPending.submittedAt = nowIso;
+          existingPending.adminNote = '';
+          savedSlip = existingPending;
+        } else {
+          savedSlip = {
+            id: `slip-${month}-${crypto.randomUUID().slice(0, 8)}`,
+            studentPhone: authUser.phone,
+            studentName: authUser.name,
+            batch: authUser.batch,
+            month,
+            amount,
+            note,
+            slipDataUrl: validatedSlipImage || null,
+            status: 'pending',
+            adminNote: '',
+            submittedAt: nowIso,
+            reviewedAt: null
+          };
+          db.paymentSlips.unshift(savedSlip);
+        }
+        await writeDb(db);
+        const studentMap = new Map(db.students.map((s) => [s.phone, s]));
+        sendJson(res, existingPending ? 200 : 201, { slip: sanitizePaymentSlip(savedSlip, studentMap) });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/admin/slips') {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        const reqUrl = new URL(req.url || urlPath, 'http://localhost');
+        const statusFilter = reqUrl.searchParams.get('status') || 'all';
+        const studentMap = new Map(db.students.map((s) => [s.phone, s]));
+        const allSlips = (Array.isArray(db.paymentSlips) ? db.paymentSlips : [])
+          .filter((s) => s && (statusFilter === 'all' || s.status === statusFilter))
+          .sort((a, b) => {
+            if (a.status === 'pending' && b.status !== 'pending') return -1;
+            if (a.status !== 'pending' && b.status === 'pending') return 1;
+            return String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''));
+          })
+          .map((s) => sanitizePaymentSlip(s, studentMap));
+        sendJson(res, 200, { slips: allSlips });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath.startsWith('/api/admin/slips/') && urlPath.endsWith('/review')) {
+        const authUser = authenticateRequest(req, db);
+        if (!authUser) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (authUser.role !== 'admin') {
+          sendJson(res, 403, { error: 'Teacher Admin access required.' });
+          return;
+        }
+        const slipId = decodeURIComponent(
+          urlPath.slice('/api/admin/slips/'.length, -'/review'.length)
+        );
+        const slip = (Array.isArray(db.paymentSlips) ? db.paymentSlips : []).find((s) => s && s.id === slipId);
+        if (!slip) {
+          sendJson(res, 404, { error: 'Payment slip not found.' });
+          return;
+        }
+        const body = await bodyPromise;
+        const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+        const adminNote = typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 240) : '';
+        if (action !== 'approve' && action !== 'reject') {
+          sendJson(res, 400, { error: 'Action must be "approve" or "reject".' });
+          return;
+        }
+
+        slip.status = action === 'approve' ? 'approved' : 'rejected';
+        slip.adminNote = adminNote;
+        slip.reviewedAt = new Date().toISOString();
+
+        let updatedStudent = null;
+        const student = db.students.find((s) => s.phone === slip.studentPhone);
+        if (student && action === 'approve') {
+          const monthsSet = new Set(Array.isArray(student.paidMonths) ? student.paidMonths.filter(isValidMonthKey) : []);
+          monthsSet.add(slip.month);
+          student.paidMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a));
+          updatedStudent = sanitizeStudent(student);
+        } else if (student) {
+          updatedStudent = sanitizeStudent(student);
+        }
+
+        await writeDb(db);
+        const studentMap = new Map(db.students.map((s) => [s.phone, s]));
+        sendJson(res, 200, {
+          slip: sanitizePaymentSlip(slip, studentMap),
+          student: updatedStudent
+        });
         return;
       }
 

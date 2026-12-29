@@ -616,6 +616,179 @@
     };
   }
 
+  /**
+   * Validates an optional HTTPS URL string.
+   * Returns null for empty input, normalized HTTPS URL string when valid, or false when invalid.
+   * @param {string|null|undefined} rawUrl
+   * @returns {string|null|false}
+   */
+  function validateHttpsUrl(rawUrl) {
+    if (rawUrl == null || String(rawUrl).trim() === '') {
+      return null;
+    }
+    if (typeof rawUrl !== 'string') return false;
+    var trimmed = rawUrl.trim();
+    if (trimmed.length > 500) return false;
+    try {
+      var parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') return false;
+      return parsed.toString();
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  /**
+   * Applies sanitized server-managed Study Library PDF link overrides onto a DATA object
+   * using an immutable baseline snapshot so cleared overrides revert cleanly to defaults.
+   * @param {Object} data
+   * @param {Object} baseline
+   * @param {Object|null} overrides
+   */
+  function applyLibraryOverrides(data, baseline, overrides) {
+    if (!data || !baseline) return data;
+    var ov = overrides && typeof overrides === 'object' ? overrides : {};
+
+    // Restore full syllabus URL from baseline first
+    if (data.fullSyllabus && baseline.fullSyllabusUrl !== undefined) {
+      var nextSyllabusUrl = typeof ov.syllabusUrl === 'string' && /^https:\/\//i.test(ov.syllabusUrl)
+        ? ov.syllabusUrl
+        : baseline.fullSyllabusUrl;
+      data.fullSyllabus.url = nextSyllabusUrl;
+    }
+
+    // Restore & apply lesson resource overrides
+    var lessonOverrides = ov.lessons && typeof ov.lessons === 'object' ? ov.lessons : {};
+    if (Array.isArray(data.lessons) && baseline.lessons) {
+      data.lessons.forEach(function (lesson) {
+        var baseLesson = baseline.lessons[String(lesson.id)];
+        if (!baseLesson || !lesson.resources) return;
+        var unitOv = lessonOverrides[String(lesson.id)] || {};
+        Object.keys(lesson.resources).forEach(function (resKey) {
+          var baseRes = baseLesson[resKey];
+          if (!baseRes) return;
+          var target = lesson.resources[resKey];
+          var resOv = unitOv[resKey];
+          if (resOv && typeof resOv === 'object') {
+            var validUrl = validateHttpsUrl(resOv.url);
+            if (validUrl && typeof validUrl === 'string') {
+              target.url = validUrl;
+              target.status = resOv.status === 'coming_soon' ? 'coming_soon' : 'available';
+            } else if (resOv.status === 'coming_soon') {
+              target.url = null;
+              target.status = 'coming_soon';
+            } else {
+              target.url = baseRes.url;
+              target.status = baseRes.status;
+            }
+          } else {
+            target.url = baseRes.url;
+            target.status = baseRes.status;
+          }
+        });
+      });
+    }
+
+    // Restore & apply archive item overrides
+    var archiveOverrides = ov.archives && typeof ov.archives === 'object' ? ov.archives : {};
+    if (data.paperArchives && baseline.archives) {
+      Object.keys(data.paperArchives).forEach(function (archKey) {
+        var baseItems = Array.isArray(baseline.archives[archKey]) ? baseline.archives[archKey] : [];
+        var ovItems = Array.isArray(archiveOverrides[archKey]) ? archiveOverrides[archKey] : null;
+        if (ovItems) {
+          data.paperArchives[archKey].items = ovItems
+            .filter(function (it) { return it && typeof it.url === 'string' && /^https:\/\//i.test(it.url); })
+            .map(function (it) {
+              return {
+                id: String(it.id || 'arch-' + Math.random().toString(36).slice(2, 8)),
+                title: String(it.title || 'PDF Resource').trim().slice(0, 120),
+                url: it.url,
+                year: it.year ? String(it.year).trim().slice(0, 20) : ''
+              };
+            });
+        } else {
+          data.paperArchives[archKey].items = baseItems.slice();
+        }
+      });
+    }
+
+    return data;
+  }
+
+  /**
+   * Merges local browser progress with server-synced student account progress.
+   * Deduplicates completed lesson IDs, recent activity, and MCQ attempts (newest first).
+   * @param {Object} localState
+   * @param {Object} serverState
+   * @returns {{ completedIds: Array<number>, recent: Array, mcqAttempts: Array }}
+   */
+  function mergeStudentProgress(localState, serverState) {
+    var local = localState && typeof localState === 'object' ? localState : {};
+    var server = serverState && typeof serverState === 'object' ? serverState : {};
+
+    var completedSet = {};
+    var mergeCompleted = function (arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (id) {
+        var n = Math.floor(Number(id));
+        if (n >= 1 && n <= 12) completedSet[n] = true;
+      });
+    };
+    mergeCompleted(local.completedIds);
+    mergeCompleted(server.completedIds);
+    var completedIds = Object.keys(completedSet).map(Number).sort(function (a, b) { return a - b; });
+
+    var recentSeen = {};
+    var recent = [];
+    var pushRecent = function (arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var key = String(item.lessonId || '') + '::' + String(item.resourceLabel || '');
+        if (!key || recentSeen[key]) return;
+        recentSeen[key] = true;
+        recent.push(item);
+      });
+    };
+    pushRecent(local.recent);
+    pushRecent(server.recent);
+
+    var attemptsSeen = {};
+    var attempts = [];
+    var pushAttempts = function (arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (att) {
+        if (!att || typeof att !== 'object' || typeof att.total !== 'number') return;
+        var id = String(att.id || (att.completedAt + '-' + att.mode + '-' + att.score));
+        if (attemptsSeen[id]) return;
+        attemptsSeen[id] = true;
+        attempts.push(att);
+      });
+    };
+    pushAttempts(local.mcqAttempts);
+    pushAttempts(server.mcqAttempts);
+    attempts.sort(function (a, b) {
+      return String(b.completedAt || '').localeCompare(String(a.completedAt || ''));
+    });
+
+    return {
+      completedIds: completedIds,
+      recent: recent.slice(0, 6),
+      mcqAttempts: attempts.slice(0, 10)
+    };
+  }
+
+  /**
+   * Formats payment slip status for consistent UI badges.
+   * @param {string} status
+   * @returns {{ label: string, tone: string }}
+   */
+  function formatSlipStatusLabel(status) {
+    if (status === 'approved') return { label: 'Approved & Unlocked', tone: 'is-emerald' };
+    if (status === 'rejected') return { label: 'Rejected', tone: 'is-rose' };
+    return { label: 'Pending Review', tone: 'is-amber' };
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
     filterLessons: filterLessons,
@@ -640,7 +813,11 @@
     recordMcqAttempt: recordMcqAttempt,
     parseStatValue: parseStatValue,
     formatCountUpValue: formatCountUpValue,
-    computeExamCountdown: computeExamCountdown
+    computeExamCountdown: computeExamCountdown,
+    validateHttpsUrl: validateHttpsUrl,
+    applyLibraryOverrides: applyLibraryOverrides,
+    mergeStudentProgress: mergeStudentProgress,
+    formatSlipStatusLabel: formatSlipStatusLabel
   };
 
   if (typeof module !== 'undefined' && module.exports) {

@@ -974,3 +974,232 @@ test('GET /api/ads/settings and PUT /api/admin/ads/settings enforce admin auth, 
   }
 });
 
+test('payment slip workflow enforces auth, validates image MIME, and unlocks paid month on approve', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-slips-test-'));
+  const prevVercel = process.env.VERCEL;
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  delete process.env.VERCEL;
+  process.env.ECON_ADMIN_PASSCODE = 'SlipAdmin2027!';
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // Register student
+    const stuRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Kasun Perera', phone: '0771234567', batch: '2027', password: 'Password123!' }
+    });
+    assert.equal(stuRes.status, 201);
+    const stuToken = stuRes.body.token;
+
+    // Login admin
+    const adminRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'SlipAdmin2027!' }
+    });
+    assert.equal(adminRes.status, 200);
+    const adminToken = adminRes.body.token;
+
+    // Unauthenticated blocked
+    const unauth = await invokeApi(handler, { method: 'GET', url: '/api/student/slips' });
+    assert.equal(unauth.status, 401);
+
+    // Student cannot access admin slips list
+    const stuAdmin = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/slips',
+      headers: { authorization: `Bearer ${stuToken}` }
+    });
+    assert.equal(stuAdmin.status, 403);
+
+    // Reject non-image data URL
+    const badMime = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/student/slips',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { month: '2026-12', amount: '2500', note: 'Ref 1', slipDataUrl: 'data:text/html;base64,PGgxPkhpPC9oMT4=' }
+    });
+    assert.equal(badMime.status, 400);
+
+    // Valid JPEG data URL submission
+    const tinyJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+    const submitRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/student/slips',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { month: '2026-11', amount: '2500', note: 'BOC transfer #881', slipDataUrl: tinyJpeg }
+    });
+    assert.equal(submitRes.status, 201);
+    assert.equal(submitRes.body.slip.status, 'pending');
+    const slipId = submitRes.body.slip.id;
+
+    // Student sees their own slip
+    const mySlips = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/student/slips',
+      headers: { authorization: `Bearer ${stuToken}` }
+    });
+    assert.equal(mySlips.status, 200);
+    assert.equal(mySlips.body.slips.length, 1);
+
+    // Admin sees pending slip and approves it
+    const adminList = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/slips?status=pending',
+      headers: { authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(adminList.status, 200);
+    assert.equal(adminList.body.slips.length, 1);
+
+    const approveRes = await invokeApi(handler, {
+      method: 'POST',
+      url: `/api/admin/slips/${slipId}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { action: 'approve', adminNote: 'Verified in BOC' }
+    });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.body.slip.status, 'approved');
+    assert.ok(approveRes.body.student.paidMonths.includes('2026-11'));
+
+    // Reject flow leaves paidMonths untouched
+    const submit2 = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/student/slips',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { month: '2026-10', amount: '2500', note: 'Bad ref #000' }
+    });
+    assert.equal(submit2.status, 201);
+    const rejectRes = await invokeApi(handler, {
+      method: 'POST',
+      url: `/api/admin/slips/${submit2.body.slip.id}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { action: 'reject', adminNote: 'Slip unreadable' }
+    });
+    assert.equal(rejectRes.status, 200);
+    assert.equal(rejectRes.body.slip.status, 'rejected');
+    assert.equal(rejectRes.body.student.paidMonths.includes('2026-10'), false);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('library PDF links editor enforces admin auth and HTTPS URLs and persists across reload', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-lib-links-'));
+  const prevVercel = process.env.VERCEL;
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  delete process.env.VERCEL;
+  process.env.ECON_ADMIN_PASSCODE = 'LibAdmin2027!';
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'LibAdmin2027!' }
+    });
+    const adminToken = adminLogin.body.token;
+
+    // Unauth PUT -> 401
+    const unauthPut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/library/links',
+      body: { overrides: { syllabusUrl: 'https://drive.google.com/file/d/x/view' } }
+    });
+    assert.equal(unauthPut.status, 401);
+
+    // Reject non-HTTPS / javascript URL
+    const badUrl = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/library/links',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { overrides: { syllabusUrl: 'javascript:alert(1)' } }
+    });
+    assert.equal(badUrl.status, 400);
+
+    // Save valid HTTPS override
+    const saveRes = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/library/links',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        overrides: {
+          syllabusUrl: 'https://drive.google.com/file/d/newSyl/view',
+          lessons: {
+            '5': {
+              readingBook: { url: 'https://drive.google.com/file/d/l5book/view', status: 'available' }
+            }
+          },
+          archives: {
+            pastPapers: [{ id: 'pp-2024', title: '2024 A/L Past Paper', year: '2024', url: 'https://drive.google.com/file/d/pp24/view' }]
+          }
+        }
+      }
+    });
+    assert.equal(saveRes.status, 200);
+
+    // Fresh handler reads persisted overrides publicly
+    const reloaded = createRecordingsService(tmpDir);
+    const pubGet = await invokeApi(reloaded, { method: 'GET', url: '/api/library/links' });
+    assert.equal(pubGet.status, 200);
+    assert.equal(pubGet.body.overrides.syllabusUrl, 'https://drive.google.com/file/d/newSyl/view');
+    assert.equal(pubGet.body.overrides.lessons['5'].readingBook.url, 'https://drive.google.com/file/d/l5book/view');
+    assert.equal(pubGet.body.overrides.archives.pastPapers.length, 1);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('student progress sync sanitizes lesson IDs and persists MCQ attempts across reload', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-progress-test-'));
+  const prevVercel = process.env.VERCEL;
+  delete process.env.VERCEL;
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+    const reg = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Nimal Silva', phone: '0712345678', batch: '2028', password: 'Password123!' }
+    });
+    assert.equal(reg.status, 201);
+    const token = reg.body.token;
+
+    const putRes = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${token}` },
+      body: {
+        completedIds: [1, 5, 5, 99, -2],
+        recent: [
+          { lessonId: 1, lessonCode: 'LESSON 01', titleSi: 'ආර්ථික විද්‍යාව', resourceLabel: 'Reading Book', url: 'https://drive.google.com/file/d/a/view' }
+        ],
+        mcqAttempts: [
+          { id: 'att-1', mode: 'full-50', title: 'Full 50-MCQ', score: 42, total: 50, durationSec: 1800, completedAt: '2026-12-15T10:00:00Z' }
+        ]
+      }
+    });
+    assert.equal(putRes.status, 200);
+    assert.deepEqual(putRes.body.progress.completedIds, [1, 5]);
+    assert.equal(putRes.body.progress.mcqAttempts[0].gradeBand, 'A');
+
+    const reloaded = createRecordingsService(tmpDir);
+    const getRes = await invokeApi(reloaded, {
+      method: 'GET',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(getRes.status, 200);
+    assert.deepEqual(getRes.body.progress.completedIds, [1, 5]);
+    assert.equal(getRes.body.progress.mcqAttempts.length, 1);
+    assert.equal(getRes.body.progress.mcqAttempts[0].percentage, 84);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

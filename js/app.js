@@ -69,6 +69,205 @@
       });
   }
 
+  function createLibraryBaseline(data) {
+    var baseline = {
+      fullSyllabusUrl: data && data.fullSyllabus ? data.fullSyllabus.url : null,
+      lessons: {},
+      archives: {}
+    };
+    if (data && Array.isArray(data.lessons)) {
+      data.lessons.forEach(function (lesson) {
+        var unitCopy = {};
+        Object.keys(lesson.resources || {}).forEach(function (k) {
+          unitCopy[k] = {
+            url: lesson.resources[k].url || null,
+            status: lesson.resources[k].status || 'coming_soon'
+          };
+        });
+        baseline.lessons[String(lesson.id)] = unitCopy;
+      });
+    }
+    if (data && data.paperArchives) {
+      Object.keys(data.paperArchives).forEach(function (k) {
+        baseline.archives[k] = Array.isArray(data.paperArchives[k].items)
+          ? data.paperArchives[k].items.map(function (it) { return Object.assign({}, it); })
+          : [];
+      });
+    }
+    return baseline;
+  }
+
+  var LIBRARY_BASELINE = createLibraryBaseline(DATA);
+
+  var libraryEditorState = {
+    overrides: { syllabusUrl: null, lessons: {}, archives: {} },
+    selectedTarget: 'lesson:5',
+    saving: false,
+    msg: '',
+    error: ''
+  };
+
+  var slipState = {
+    studentSlips: [],
+    adminSlips: [],
+    adminFilter: 'pending',
+    uploadMonth: '2026-12',
+    uploadAmount: '',
+    uploadNote: '',
+    uploadPreviewUrl: '',
+    submitting: false,
+    reviewingId: null,
+    error: '',
+    msg: '',
+    lightboxUrl: '',
+    lightboxTitle: ''
+  };
+
+  var ARCHIVE_LABELS = {
+    pastPapers: 'Past Papers Section',
+    markingSchemes: 'Marking Schemes Section',
+    provincePapers: 'Province Past Papers Section',
+    govQuestionsAnswers: 'රජයේ ප්‍රශ්න හා පිළිතුරු',
+    termExamQuestionsAnswers: 'වාර විභාග ප්‍රශ්න හා පිළිතුරු'
+  };
+
+  function applyLibraryOverridesToData(overrides) {
+    if (!LOGIC || typeof LOGIC.applyLibraryOverrides !== 'function') return;
+    libraryEditorState.overrides = overrides && typeof overrides === 'object'
+      ? JSON.parse(JSON.stringify(overrides))
+      : { syllabusUrl: null, lessons: {}, archives: {} };
+    LOGIC.applyLibraryOverrides(DATA, LIBRARY_BASELINE, libraryEditorState.overrides);
+  }
+
+  function fetchLibraryLinks() {
+    fetch('/api/library/links', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.overrides) {
+          var prev = JSON.stringify(libraryEditorState.overrides);
+          var next = JSON.stringify(data.overrides);
+          if (prev !== next) {
+            applyLibraryOverridesToData(data.overrides);
+            render();
+          }
+        }
+      })
+      .catch(function () {
+        // Keep bundled defaults when offline
+      });
+  }
+
+  var progressSyncTimer = null;
+
+  function syncProgressToServer() {
+    if (!recordingSession.user || recordingSession.user.role !== 'student') return;
+    if (!recordingSession.token) return;
+    clearTimeout(progressSyncTimer);
+    progressSyncTimer = setTimeout(function () {
+      apiFetch('/api/student/progress', {
+        method: 'PUT',
+        body: JSON.stringify({
+          completedIds: state.completedIds,
+          recent: state.recent,
+          mcqAttempts: state.mcqAttempts
+        })
+      }).catch(function () {
+        // Fail silently when offline; localStorage still holds state
+      });
+    }, 600);
+  }
+
+  function loadAndMergeStudentProgress() {
+    if (!recordingSession.user || recordingSession.user.role !== 'student') return;
+    apiFetch('/api/student/progress', { method: 'GET' })
+      .then(function (data) {
+        if (!data || !data.progress) return;
+        var merged = LOGIC.mergeStudentProgress(
+          {
+            completedIds: state.completedIds,
+            recent: state.recent,
+            mcqAttempts: state.mcqAttempts
+          },
+          data.progress
+        );
+        var changed = JSON.stringify(merged.completedIds) !== JSON.stringify(state.completedIds)
+          || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(state.mcqAttempts)
+          || JSON.stringify(merged.recent) !== JSON.stringify(state.recent);
+        state.completedIds = merged.completedIds;
+        state.recent = merged.recent;
+        state.mcqAttempts = merged.mcqAttempts;
+        STORAGE.saveState({
+          completedIds: state.completedIds,
+          recent: state.recent,
+          theme: state.theme,
+          mcqAttempts: state.mcqAttempts
+        });
+        if (changed) {
+          render();
+        }
+        var serverDiff = JSON.stringify(merged.completedIds) !== JSON.stringify(data.progress.completedIds || [])
+          || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(data.progress.mcqAttempts || []);
+        if (serverDiff) {
+          syncProgressToServer();
+        }
+      })
+      .catch(function () {});
+  }
+
+  function loadStudentSlips() {
+    if (!recordingSession.user || recordingSession.user.role !== 'student') return;
+    apiFetch('/api/student/slips', { method: 'GET' })
+      .then(function (data) {
+        slipState.studentSlips = Array.isArray(data.slips) ? data.slips : [];
+        if (state.activeSection === 'recording') render();
+      })
+      .catch(function () {});
+  }
+
+  function loadAdminSlips() {
+    if (!recordingSession.user || recordingSession.user.role !== 'admin') return;
+    apiFetch('/api/admin/slips?status=all', { method: 'GET' })
+      .then(function (data) {
+        slipState.adminSlips = Array.isArray(data.slips) ? data.slips : [];
+        if (state.activeSection === 'recording') render();
+      })
+      .catch(function () {});
+  }
+
+  function resizeImageFileToDataUrl(file, maxWidth, quality, cb) {
+    if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      cb(new Error('Please select a JPG, PNG, or WebP image file.'));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      cb(new Error('Image is too large (max 10 MB before compression).'));
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () { cb(new Error('Could not read selected image file.')); };
+    reader.onload = function (ev) {
+      var img = new Image();
+      img.onerror = function () { cb(new Error('Could not process image file.')); };
+      img.onload = function () {
+        var scale = img.width > maxWidth ? (maxWidth / img.width) : 1;
+        var targetW = Math.max(1, Math.round(img.width * scale));
+        var targetH = Math.max(1, Math.round(img.height * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        var dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length > 1100 * 1024) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.58);
+        }
+        cb(null, dataUrl);
+      };
+      img.src = String(ev.target.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+
   var state = {
     activeSection: 'home',
     searchQuery: '',
@@ -272,8 +471,10 @@
         STORAGE.saveState({
           completedIds: state.completedIds,
           recent: state.recent,
-          theme: state.theme
+          theme: state.theme,
+          mcqAttempts: state.mcqAttempts
         });
+        syncProgressToServer();
       }
     }
 
@@ -334,8 +535,10 @@
     STORAGE.saveState({
       completedIds: state.completedIds,
       recent: state.recent,
-      theme: state.theme
+      theme: state.theme,
+      mcqAttempts: state.mcqAttempts
     });
+    syncProgressToServer();
     render();
     if (document.getElementById('progress-modal').open) {
       renderProgressChecklist();
@@ -410,6 +613,12 @@
     grids.forEach(function (grid) {
       studyLibraryObserver.observe(grid);
     });
+
+    window.setTimeout(function () {
+      grids.forEach(function (grid) {
+        revealGrid(grid);
+      });
+    }, 750);
   }
 
   var resultsCounterObserver = null;
@@ -1748,6 +1957,7 @@
       theme: state.theme,
       mcqAttempts: state.mcqAttempts
     });
+    syncProgressToServer();
 
     render();
     var mainEl = document.getElementById('main-content');
@@ -2274,6 +2484,45 @@
 
   function renderArchiveSection(archiveKey) {
     var archive = DATA.paperArchives[archiveKey];
+    var items = Array.isArray(archive.items) ? archive.items : [];
+    var contentHtml = '';
+    if (items.length === 0) {
+      contentHtml = (
+        '<div class="card">' +
+          '<div class="empty-state">' +
+            '<div class="empty-state-icon" aria-hidden="true">' +
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>' +
+            '</div>' +
+            '<h3 class="empty-state-title">' + escapeHtml(archive.title) + ' — Links Coming Soon</h3>' +
+            '<p class="empty-state-copy">' + escapeHtml(archive.description) + '</p>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-nav-section="lessons">Browse Lesson Papers Instead</button>' +
+          '</div>' +
+        '</div>'
+      );
+    } else {
+      var rowsHtml = items.map(function (item) {
+        return (
+          '<div class="list-row">' +
+            '<div class="list-row-left">' +
+              '<div>' +
+                '<div class="list-row-title">' + escapeHtml(item.title) + '</div>' +
+                '<div class="list-row-meta">' + escapeHtml(item.year ? item.year + ' · PDF Document' : 'PDF Document') + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="list-row-actions">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(item.title) + '" data-preview-kicker="' + escapeHtml(archive.title) + '">Preview</button>' +
+              '<a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open ↗</a>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+      contentHtml = (
+        '<div class="card">' +
+          '<div class="card-header"><div><h3 class="card-title">' + escapeHtml(items.length + ' Published Document' + (items.length === 1 ? '' : 's')) + '</h3><p class="card-subtitle">' + escapeHtml(archive.description) + '</p></div></div>' +
+          '<div class="row-list">' + rowsHtml + '</div>' +
+        '</div>'
+      );
+    }
     return (
       '<div class="section-header-bar">' +
         '<div>' +
@@ -2283,16 +2532,7 @@
         '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="mcq-answers">View Lesson MCQ Guides</button>' +
       '</div>' +
       renderAdSlot('papersTop', state.activeSection, { className: 'econ-ad-section-gap', lazy: false }) +
-      '<div class="card">' +
-        '<div class="empty-state">' +
-          '<div class="empty-state-icon" aria-hidden="true">' +
-            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>' +
-          '</div>' +
-          '<h3 class="empty-state-title">' + escapeHtml(archive.title) + ' — Links Coming Soon</h3>' +
-          '<p class="empty-state-copy">' + escapeHtml(archive.description) + '</p>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-nav-section="lessons">Browse Lesson Papers Instead</button>' +
-        '</div>' +
-      '</div>' +
+      contentHtml +
       renderAdSlot('papersBottom', state.activeSection, { className: 'econ-ad-section-gap', lazy: true })
     );
   }
@@ -2607,6 +2847,10 @@
     recordingSession.recordings = [];
     recordingSession.students = [];
     recordingSession.activeRecordingId = null;
+    slipState.studentSlips = [];
+    slipState.adminSlips = [];
+    slipState.error = '';
+    slipState.msg = '';
     STORAGE.clearRecordingAuth();
   }
 
@@ -2676,11 +2920,20 @@
         if (ADS && data.adSettings) {
           adState.settings = ADS.sanitizeAdSettings(data.adSettings);
         }
+        if (data.libraryOverrides) {
+          applyLibraryOverridesToData(data.libraryOverrides);
+        }
         if (recordingSession.token && recordingSession.token !== '__cookie__') {
           persistRecordingSession(recordingSession.staySignedIn);
         }
         if (recordingSession.activeRecordingId && !recordingSession.recordings.some(function (r) { return r.id === recordingSession.activeRecordingId && r.unlocked; })) {
           recordingSession.activeRecordingId = null;
+        }
+        if (recordingSession.user && recordingSession.user.role === 'admin') {
+          loadAdminSlips();
+        } else if (recordingSession.user && recordingSession.user.role === 'student') {
+          loadStudentSlips();
+          loadAndMergeStudentProgress();
         }
         render();
       })
@@ -3330,11 +3583,16 @@
               '</form>' +
             '</div>' +
           '</div>' +
+          renderAdminSlipsPanel() +
+          renderAdminLibraryEditorPanel() +
           renderAdminAdsPanel() +
           teacherSecurityHtml +
         '</section>'
       );
     }
+
+    var studentSlipHtml = !isAdmin ? renderStudentSlipCard(availableMonths) : '';
+    var lightboxHtml = renderSlipLightbox();
 
     return (
       '<div class="section-header-bar">' +
@@ -3349,12 +3607,306 @@
       '</div>' +
       alertBannerHtml +
       playerHtml +
+      studentSlipHtml +
       '<div class="recording-filter-bar">' +
         monthTabsHtml +
         batchTabsHtml +
       '</div>' +
       '<div class="month-groups-stack">' + groupsHtml + '</div>' +
-      adminPanelHtml
+      adminPanelHtml +
+      lightboxHtml
+    );
+  }
+
+  function renderSlipLightbox() {
+    if (!slipState.lightboxUrl) return '';
+    return (
+      '<div class="slip-lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Payment slip preview" data-slip-lightbox-close="1">' +
+        '<div class="slip-lightbox-panel">' +
+          '<div class="slip-lightbox-head">' +
+            '<span class="slip-lightbox-title">' + escapeHtml(slipState.lightboxTitle || 'Payment Slip') + '</span>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-slip-lightbox-close="1">Close</button>' +
+          '</div>' +
+          '<img src="' + escapeHtml(slipState.lightboxUrl) + '" alt="Submitted bank payment slip" class="slip-lightbox-img" />' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderStudentSlipCard(availableMonths) {
+    var months = Array.isArray(availableMonths) && availableMonths.length > 0
+      ? availableMonths
+      : ['2026-12', '2026-11', '2026-10'];
+    var monthOptions = months.map(function (m) {
+      var sel = slipState.uploadMonth === m ? ' selected' : '';
+      return '<option value="' + escapeHtml(m) + '"' + sel + '>' + escapeHtml(LOGIC.formatMonthLabel(m)) + '</option>';
+    }).join('');
+
+    var statusMsgHtml = '';
+    if (slipState.error) {
+      statusMsgHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(slipState.error) + '</div>';
+    } else if (slipState.msg) {
+      statusMsgHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(slipState.msg) + '</div>';
+    }
+
+    var previewHtml = slipState.uploadPreviewUrl
+      ? (
+          '<div class="slip-upload-preview">' +
+            '<img src="' + escapeHtml(slipState.uploadPreviewUrl) + '" alt="Selected payment slip preview" class="slip-thumb-img" />' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-slip-clear-preview="1">Remove Image</button>' +
+          '</div>'
+        )
+      : '';
+
+    var mySlipsHtml = '';
+    if (slipState.studentSlips.length > 0) {
+      var rows = slipState.studentSlips.map(function (slip) {
+        var st = LOGIC.formatSlipStatusLabel(slip.status);
+        var thumbBtn = slip.slipDataUrl
+          ? '<button type="button" class="btn btn-secondary btn-sm" data-slip-view="' + escapeHtml(slip.id) + '" data-slip-scope="student">View Slip</button>'
+          : '';
+        return (
+          '<div class="list-row slip-history-row">' +
+            '<div class="list-row-left">' +
+              '<div>' +
+                '<div class="list-row-title">' + escapeHtml(LOGIC.formatMonthLabel(slip.month)) + (slip.amount ? ' · Rs. ' + escapeHtml(slip.amount) : '') + '</div>' +
+                '<div class="list-row-meta">' +
+                  '<span class="status-text ' + escapeHtml(st.tone) + '">' + escapeHtml(st.label) + '</span>' +
+                  (slip.note ? ' · ' + escapeHtml(slip.note) : '') +
+                  (slip.adminNote ? ' · Note: ' + escapeHtml(slip.adminNote) : '') +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="list-row-actions">' + thumbBtn + '</div>' +
+          '</div>'
+        );
+      }).join('');
+      mySlipsHtml = '<div class="slip-history-wrap"><h5 class="form-label">My Submitted Slips</h5><div class="row-list">' + rows + '</div></div>';
+    }
+
+    return (
+      '<section class="card slip-submit-card" aria-label="Submit Monthly Bank Payment Slip">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Submit Payment Slip</h3>' +
+            '<p class="card-subtitle">Upload your bank transfer slip photo to unlock paid month recordings after teacher verification.</p>' +
+          '</div>' +
+        '</div>' +
+        statusMsgHtml +
+        '<form id="student-slip-form" class="recording-form" novalidate>' +
+          '<div class="form-row-3">' +
+            '<div class="form-field">' +
+              '<label for="stu-slip-month" class="form-label">Month</label>' +
+              '<select id="stu-slip-month" name="month" class="form-select">' + monthOptions + '</select>' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="stu-slip-amount" class="form-label">Amount (Rs., optional)</label>' +
+              '<input id="stu-slip-amount" name="amount" type="text" inputmode="numeric" class="form-input tabular" placeholder="e.g. 2500" value="' + escapeHtml(slipState.uploadAmount) + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="stu-slip-file" class="form-label">Slip Image (JPG / PNG / WebP)</label>' +
+              '<input id="stu-slip-file" name="slipFile" type="file" accept="image/jpeg,image/png,image/webp" class="form-input slip-file-input" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="stu-slip-note" class="form-label">Transfer Reference / Note</label>' +
+            '<input id="stu-slip-note" name="note" type="text" class="form-input" placeholder="e.g. BOC online transfer ref #12345" value="' + escapeHtml(slipState.uploadNote) + '" />' +
+          '</div>' +
+          previewHtml +
+          '<div class="list-row-actions">' +
+            '<button type="submit" class="btn btn-primary btn-sm"' + (slipState.submitting ? ' disabled' : '') + '>' + (slipState.submitting ? 'Submitting...' : 'Submit Payment Slip') + '</button>' +
+          '</div>' +
+        '</form>' +
+        mySlipsHtml +
+      '</section>'
+    );
+  }
+
+  function renderAdminSlipsPanel() {
+    var allSlips = slipState.adminSlips || [];
+    var pendingCount = allSlips.filter(function (s) { return s.status === 'pending'; }).length;
+    var activeFilter = slipState.adminFilter || 'pending';
+    var filtered = activeFilter === 'all'
+      ? allSlips
+      : allSlips.filter(function (s) { return s.status === activeFilter; });
+
+    var filterTabs = [
+      { id: 'pending', label: 'Pending (' + pendingCount + ')' },
+      { id: 'approved', label: 'Approved' },
+      { id: 'rejected', label: 'Rejected' },
+      { id: 'all', label: 'All (' + allSlips.length + ')' }
+    ].map(function (tab) {
+      var active = activeFilter === tab.id;
+      return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-admin-slip-filter="' + escapeHtml(tab.id) + '">' + escapeHtml(tab.label) + '</button>';
+    }).join('');
+
+    var statusMsgHtml = '';
+    if (slipState.error) {
+      statusMsgHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(slipState.error) + '</div>';
+    } else if (slipState.msg) {
+      statusMsgHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(slipState.msg) + '</div>';
+    }
+
+    var bodyHtml = '';
+    if (filtered.length === 0) {
+      bodyHtml = '<p class="list-row-meta">No payment slips in this view yet.</p>';
+    } else {
+      bodyHtml = '<div class="admin-slips-grid">' + filtered.map(function (slip) {
+        var st = LOGIC.formatSlipStatusLabel(slip.status);
+        var busy = slipState.reviewingId === slip.id;
+        var thumbHtml = slip.slipDataUrl
+          ? '<button type="button" class="slip-thumb-btn" data-slip-view="' + escapeHtml(slip.id) + '" data-slip-scope="admin" aria-label="Enlarge payment slip for ' + escapeHtml(slip.studentName) + '"><img src="' + escapeHtml(slip.slipDataUrl) + '" alt="Payment slip from ' + escapeHtml(slip.studentName) + '" class="slip-thumb-img" /></button>'
+          : '<div class="slip-no-img">Text Ref</div>';
+        return (
+          '<article class="admin-slip-card">' +
+            '<div class="admin-slip-top">' +
+              thumbHtml +
+              '<div class="admin-slip-meta">' +
+                '<div class="list-row-title">' + escapeHtml(slip.studentName) + ' · <span class="tabular">' + escapeHtml(slip.studentPhone) + '</span></div>' +
+                '<div class="list-row-meta">Batch ' + escapeHtml(slip.batch) + ' · <strong>' + escapeHtml(LOGIC.formatMonthLabel(slip.month)) + '</strong>' + (slip.amount ? ' · Rs. ' + escapeHtml(slip.amount) : '') + '</div>' +
+                '<div class="list-row-meta"><span class="status-text ' + escapeHtml(st.tone) + '">' + escapeHtml(st.label) + '</span></div>' +
+                (slip.note ? '<p class="admin-slip-note">' + escapeHtml(slip.note) + '</p>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="admin-slip-actions">' +
+              '<input type="text" class="form-input admin-slip-note-input" data-slip-admin-note="' + escapeHtml(slip.id) + '" placeholder="Optional note (e.g. Verified / Blurry slip)" value="' + escapeHtml(slip.adminNote || '') + '" />' +
+              '<div class="list-row-actions">' +
+                '<button type="button" class="btn btn-primary btn-sm" data-slip-review-action="approve" data-slip-id="' + escapeHtml(slip.id) + '"' + (busy ? ' disabled' : '') + '>Approve &amp; Unlock</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-slip-review-action="reject" data-slip-id="' + escapeHtml(slip.id) + '"' + (busy ? ' disabled' : '') + '>Reject</button>' +
+              '</div>' +
+            '</div>' +
+          '</article>'
+        );
+      }).join('') + '</div>';
+    }
+
+    return (
+      '<div class="card admin-slips-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h4 class="card-title">Payment Slips Review' + (pendingCount > 0 ? ' <span class="admin-count-badge tabular">' + pendingCount + '</span>' : '') + '</h4>' +
+            '<p class="card-subtitle">Verify student bank transfer slips and approve to automatically unlock the paid month.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-admin-slips-refresh="1">Refresh Slips</button>' +
+        '</div>' +
+        statusMsgHtml +
+        '<div class="filter-tabs" role="tablist" aria-label="Filter payment slips">' + filterTabs + '</div>' +
+        '<div class="admin-slips-body">' + bodyHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderAdminLibraryEditorPanel() {
+    var target = libraryEditorState.selectedTarget || 'lesson:5';
+    var optionsHtml = '<option value="syllabus"' + (target === 'syllabus' ? ' selected' : '') + '>Full Syllabus PDF</option>';
+    DATA.lessons.forEach(function (lesson) {
+      var val = 'lesson:' + lesson.id;
+      optionsHtml += '<option value="' + val + '"' + (target === val ? ' selected' : '') + '>' + escapeHtml(lesson.code + ' — ' + lesson.titleSi) + '</option>';
+    });
+    Object.keys(ARCHIVE_LABELS).forEach(function (archKey) {
+      var val = 'archive:' + archKey;
+      optionsHtml += '<option value="' + val + '"' + (target === val ? ' selected' : '') + '>Archive: ' + escapeHtml(ARCHIVE_LABELS[archKey]) + '</option>';
+    });
+
+    var msgHtml = '';
+    if (libraryEditorState.error) {
+      msgHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(libraryEditorState.error) + '</div>';
+    } else if (libraryEditorState.msg) {
+      msgHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(libraryEditorState.msg) + '</div>';
+    }
+
+    var fieldsHtml = '';
+    if (target === 'syllabus') {
+      var curSyl = (libraryEditorState.overrides && libraryEditorState.overrides.syllabusUrl) || DATA.fullSyllabus.url || '';
+      fieldsHtml = (
+        '<div class="form-field">' +
+          '<label for="lib-syllabus-url" class="form-label">Full Syllabus PDF URL (HTTPS)</label>' +
+          '<input id="lib-syllabus-url" name="syllabusUrl" type="url" class="form-input" placeholder="https://drive.google.com/file/d/..." value="' + escapeHtml(curSyl) + '" />' +
+        '</div>'
+      );
+    } else if (target.indexOf('lesson:') === 0) {
+      var lessonId = Number(target.split(':')[1]);
+      var lessonObj = DATA.lessons.find(function (l) { return l.id === lessonId; });
+      if (lessonObj && lessonObj.resources) {
+        fieldsHtml = Object.keys(lessonObj.resources).map(function (resKey) {
+          var resItem = lessonObj.resources[resKey];
+          var isAvail = resItem.status === 'available';
+          return (
+            '<div class="admin-lib-row">' +
+              '<div class="admin-lib-row-head">' +
+                '<span class="form-label">' + escapeHtml(resItem.label) + '</span>' +
+                '<select name="status_' + escapeHtml(resKey) + '" class="form-select admin-lib-status-select" aria-label="Status for ' + escapeHtml(resItem.label) + '">' +
+                  '<option value="available"' + (isAvail ? ' selected' : '') + '>Available</option>' +
+                  '<option value="coming_soon"' + (!isAvail ? ' selected' : '') + '>Coming Soon</option>' +
+                '</select>' +
+              '</div>' +
+              '<input name="url_' + escapeHtml(resKey) + '" type="url" class="form-input" placeholder="https://drive.google.com/file/d/..." value="' + escapeHtml(resItem.url || '') + '" />' +
+            '</div>'
+          );
+        }).join('');
+      }
+    } else if (target.indexOf('archive:') === 0) {
+      var archKey = target.split(':')[1];
+      var archItems = (DATA.paperArchives[archKey] && Array.isArray(DATA.paperArchives[archKey].items))
+        ? DATA.paperArchives[archKey].items
+        : [];
+      var existingListHtml = archItems.length === 0
+        ? '<p class="list-row-meta">No PDFs added to this archive section yet. Add one below.</p>'
+        : '<div class="row-list">' + archItems.map(function (item) {
+            return (
+              '<div class="list-row">' +
+                '<div class="list-row-left"><div>' +
+                  '<div class="list-row-title">' + escapeHtml(item.title) + (item.year ? ' (' + escapeHtml(item.year) + ')' : '') + '</div>' +
+                  '<div class="list-row-meta">' + escapeHtml(item.url) + '</div>' +
+                '</div></div>' +
+                '<div class="list-row-actions">' +
+                  '<button type="button" class="btn btn-ghost btn-sm" data-lib-arch-remove="' + escapeHtml(item.id) + '" data-lib-arch-key="' + escapeHtml(archKey) + '">Remove</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('') + '</div>';
+      fieldsHtml = (
+        existingListHtml +
+        '<div class="admin-lib-add-box">' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="lib-arch-title" class="form-label">New PDF Title</label>' +
+              '<input id="lib-arch-title" name="archTitle" type="text" class="form-input" placeholder="e.g. 2024 A/L Past Paper Part I & II" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="lib-arch-year" class="form-label">Year / Label (optional)</label>' +
+              '<input id="lib-arch-year" name="archYear" type="text" class="form-input" placeholder="e.g. 2024" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="lib-arch-url" class="form-label">Google Drive / PDF URL (HTTPS)</label>' +
+            '<input id="lib-arch-url" name="archUrl" type="url" class="form-input" placeholder="https://drive.google.com/file/d/..." />' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    return (
+      '<div class="card admin-library-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h4 class="card-title">Study Library PDF Links</h4>' +
+            '<p class="card-subtitle">Add or update Google Drive PDF links for Lessons 01–12, Full Syllabus, and Past Paper Archives.</p>' +
+          '</div>' +
+        '</div>' +
+        msgHtml +
+        '<form id="admin-library-form" class="recording-form" novalidate>' +
+          '<div class="form-field">' +
+            '<label for="lib-target-select" class="form-label">Select Section to Edit</label>' +
+            '<select id="lib-target-select" name="target" class="form-select" data-admin-lib-target="1">' + optionsHtml + '</select>' +
+          '</div>' +
+          fieldsHtml +
+          '<div class="list-row-actions">' +
+            '<button type="submit" class="btn btn-primary btn-sm"' + (libraryEditorState.saving ? ' disabled' : '') + '>' + (libraryEditorState.saving ? 'Saving...' : 'Save PDF Links') + '</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-admin-lib-reset="1">Reset Current Default</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
     );
   }
 
@@ -4054,6 +4606,147 @@
         return;
       }
 
+      if (event.target.closest('[data-slip-lightbox-close]')) {
+        if (event.target.getAttribute('data-slip-lightbox-close') === '1' || event.target.closest('button[data-slip-lightbox-close]')) {
+          slipState.lightboxUrl = '';
+          slipState.lightboxTitle = '';
+          render();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-slip-clear-preview]')) {
+        slipState.uploadPreviewUrl = '';
+        render();
+        return;
+      }
+
+      var viewSlipBtn = event.target.closest('[data-slip-view]');
+      if (viewSlipBtn) {
+        var viewSlipId = viewSlipBtn.getAttribute('data-slip-view');
+        var scope = viewSlipBtn.getAttribute('data-slip-scope');
+        var sourceList = scope === 'admin' ? slipState.adminSlips : slipState.studentSlips;
+        var foundSlip = sourceList.find(function (s) { return s.id === viewSlipId; });
+        if (foundSlip && foundSlip.slipDataUrl) {
+          slipState.lightboxUrl = foundSlip.slipDataUrl;
+          slipState.lightboxTitle = foundSlip.studentName + ' · ' + LOGIC.formatMonthLabel(foundSlip.month);
+          render();
+        }
+        return;
+      }
+
+      var slipFilterBtn = event.target.closest('[data-admin-slip-filter]');
+      if (slipFilterBtn) {
+        slipState.adminFilter = slipFilterBtn.getAttribute('data-admin-slip-filter') || 'pending';
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-admin-slips-refresh]')) {
+        loadAdminSlips();
+        return;
+      }
+
+      var slipReviewBtn = event.target.closest('[data-slip-review-action]');
+      if (slipReviewBtn) {
+        var rSlipId = slipReviewBtn.getAttribute('data-slip-id');
+        var rAction = slipReviewBtn.getAttribute('data-slip-review-action');
+        var noteInput = document.querySelector('[data-slip-admin-note="' + rSlipId + '"]');
+        var adminNote = noteInput ? String(noteInput.value || '').trim() : '';
+        slipState.reviewingId = rSlipId;
+        slipState.error = '';
+        slipState.msg = '';
+        render();
+        apiFetch('/api/admin/slips/' + encodeURIComponent(rSlipId) + '/review', {
+          method: 'POST',
+          body: JSON.stringify({ action: rAction, adminNote: adminNote })
+        })
+          .then(function (data) {
+            slipState.reviewingId = null;
+            slipState.msg = rAction === 'approve'
+              ? 'Slip approved! Unlocked ' + LOGIC.formatMonthLabel(data.slip.month) + ' for ' + data.slip.studentName + '.'
+              : 'Slip rejected.';
+            loadAdminSlips();
+            loadRecordingsCatalog();
+          })
+          .catch(function (err) {
+            slipState.reviewingId = null;
+            slipState.error = err ? err.message : 'Could not review slip.';
+            render();
+          });
+        return;
+      }
+
+      var removeArchBtn = event.target.closest('[data-lib-arch-remove]');
+      if (removeArchBtn) {
+        var rmId = removeArchBtn.getAttribute('data-lib-arch-remove');
+        var rmKey = removeArchBtn.getAttribute('data-lib-arch-key');
+        var nextOv = JSON.parse(JSON.stringify(libraryEditorState.overrides || { syllabusUrl: null, lessons: {}, archives: {} }));
+        nextOv.archives = nextOv.archives || {};
+        var curItems = (DATA.paperArchives[rmKey] && Array.isArray(DATA.paperArchives[rmKey].items))
+          ? DATA.paperArchives[rmKey].items.filter(function (it) { return it.id !== rmId; })
+          : [];
+        if (curItems.length > 0) {
+          nextOv.archives[rmKey] = curItems;
+        } else {
+          delete nextOv.archives[rmKey];
+        }
+        libraryEditorState.saving = true;
+        libraryEditorState.msg = '';
+        libraryEditorState.error = '';
+        render();
+        apiFetch('/api/admin/library/links', {
+          method: 'PUT',
+          body: JSON.stringify({ overrides: nextOv })
+        })
+          .then(function (data) {
+            libraryEditorState.saving = false;
+            applyLibraryOverridesToData(data.overrides);
+            libraryEditorState.msg = 'Removed PDF item from archive.';
+            render();
+          })
+          .catch(function (err) {
+            libraryEditorState.saving = false;
+            libraryEditorState.error = err ? err.message : 'Could not update archive.';
+            render();
+          });
+        return;
+      }
+
+      if (event.target.closest('[data-admin-lib-reset]')) {
+        var resetTarget = libraryEditorState.selectedTarget || 'lesson:5';
+        var resetOv = JSON.parse(JSON.stringify(libraryEditorState.overrides || { syllabusUrl: null, lessons: {}, archives: {} }));
+        if (resetTarget === 'syllabus') {
+          resetOv.syllabusUrl = null;
+        } else if (resetTarget.indexOf('lesson:') === 0) {
+          var rlId = String(resetTarget.split(':')[1]);
+          if (resetOv.lessons) delete resetOv.lessons[rlId];
+        } else if (resetTarget.indexOf('archive:') === 0) {
+          var raKey = resetTarget.split(':')[1];
+          if (resetOv.archives) delete resetOv.archives[raKey];
+        }
+        libraryEditorState.saving = true;
+        libraryEditorState.msg = '';
+        libraryEditorState.error = '';
+        render();
+        apiFetch('/api/admin/library/links', {
+          method: 'PUT',
+          body: JSON.stringify({ overrides: resetOv })
+        })
+          .then(function (data) {
+            libraryEditorState.saving = false;
+            applyLibraryOverridesToData(data.overrides);
+            libraryEditorState.msg = 'Reset selected section back to default links.';
+            render();
+          })
+          .catch(function (err) {
+            libraryEditorState.saving = false;
+            libraryEditorState.error = err ? err.message : 'Could not reset links.';
+            render();
+          });
+        return;
+      }
+
       if (event.target.closest('[data-admin-ads-reset]')) {
         if (!ADS) return;
         adState.saving = true;
@@ -4436,6 +5129,137 @@
         return;
       }
 
+      if (form.id === 'student-slip-form') {
+        var slipMonth = String(formData.get('month') || '');
+        var slipAmount = String(formData.get('amount') || '').trim();
+        var slipNote = String(formData.get('note') || '').trim();
+        slipState.uploadMonth = slipMonth;
+        slipState.uploadAmount = slipAmount;
+        slipState.uploadNote = slipNote;
+        slipState.error = '';
+        slipState.msg = '';
+        slipState.submitting = true;
+        render();
+        apiFetch('/api/student/slips', {
+          method: 'POST',
+          body: JSON.stringify({
+            month: slipMonth,
+            amount: slipAmount,
+            note: slipNote,
+            slipDataUrl: slipState.uploadPreviewUrl || ''
+          })
+        })
+          .then(function () {
+            slipState.submitting = false;
+            slipState.uploadAmount = '';
+            slipState.uploadNote = '';
+            slipState.uploadPreviewUrl = '';
+            slipState.msg = 'Payment slip submitted! Your teacher will review and unlock ' + LOGIC.formatMonthLabel(slipMonth) + '.';
+            loadStudentSlips();
+          })
+          .catch(function (err) {
+            slipState.submitting = false;
+            slipState.error = err ? err.message : 'Could not submit payment slip.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'admin-library-form') {
+        var libTarget = String(formData.get('target') || libraryEditorState.selectedTarget || 'lesson:5');
+        var nextLibOv = JSON.parse(JSON.stringify(libraryEditorState.overrides || { syllabusUrl: null, lessons: {}, archives: {} }));
+        nextLibOv.lessons = nextLibOv.lessons || {};
+        nextLibOv.archives = nextLibOv.archives || {};
+
+        if (libTarget === 'syllabus') {
+          var nextSylUrl = String(formData.get('syllabusUrl') || '').trim();
+          if (nextSylUrl && LOGIC.validateHttpsUrl(nextSylUrl) === false) {
+            libraryEditorState.error = 'Syllabus URL must be a valid https:// link.';
+            render();
+            return;
+          }
+          nextLibOv.syllabusUrl = nextSylUrl || null;
+        } else if (libTarget.indexOf('lesson:') === 0) {
+          var lid = String(libTarget.split(':')[1]);
+          var lObj = DATA.lessons.find(function (l) { return String(l.id) === lid; });
+          if (lObj && lObj.resources) {
+            var unitMap = {};
+            var invalidMsg = '';
+            Object.keys(lObj.resources).forEach(function (resKey) {
+              var rawUrl = String(formData.get('url_' + resKey) || '').trim();
+              var rawStatus = String(formData.get('status_' + resKey) || 'available');
+              var validated = LOGIC.validateHttpsUrl(rawUrl);
+              if (validated === false) {
+                invalidMsg = lObj.resources[resKey].label + ' URL must start with https://';
+                return;
+              }
+              if (validated) {
+                unitMap[resKey] = { url: validated, status: rawStatus === 'coming_soon' ? 'coming_soon' : 'available' };
+              } else if (rawStatus === 'coming_soon') {
+                unitMap[resKey] = { url: null, status: 'coming_soon' };
+              }
+            });
+            if (invalidMsg) {
+              libraryEditorState.error = invalidMsg;
+              render();
+              return;
+            }
+            if (Object.keys(unitMap).length > 0) {
+              nextLibOv.lessons[lid] = unitMap;
+            } else {
+              delete nextLibOv.lessons[lid];
+            }
+          }
+        } else if (libTarget.indexOf('archive:') === 0) {
+          var aKey = libTarget.split(':')[1];
+          var aTitle = String(formData.get('archTitle') || '').trim();
+          var aYear = String(formData.get('archYear') || '').trim();
+          var aUrl = String(formData.get('archUrl') || '').trim();
+          if (!aTitle || !aUrl) {
+            libraryEditorState.error = 'Enter both a PDF title and a valid https:// URL.';
+            render();
+            return;
+          }
+          var validArchUrl = LOGIC.validateHttpsUrl(aUrl);
+          if (!validArchUrl) {
+            libraryEditorState.error = 'Archive PDF URL must be a valid https:// link.';
+            render();
+            return;
+          }
+          var existingArch = (DATA.paperArchives[aKey] && Array.isArray(DATA.paperArchives[aKey].items))
+            ? DATA.paperArchives[aKey].items.slice()
+            : [];
+          existingArch.unshift({
+            id: 'arch-' + Date.now().toString(36),
+            title: aTitle,
+            year: aYear,
+            url: validArchUrl
+          });
+          nextLibOv.archives[aKey] = existingArch;
+        }
+
+        libraryEditorState.saving = true;
+        libraryEditorState.msg = '';
+        libraryEditorState.error = '';
+        render();
+        apiFetch('/api/admin/library/links', {
+          method: 'PUT',
+          body: JSON.stringify({ overrides: nextLibOv })
+        })
+          .then(function (data) {
+            libraryEditorState.saving = false;
+            applyLibraryOverridesToData(data.overrides);
+            libraryEditorState.msg = 'Study Library PDF links saved and published.';
+            render();
+          })
+          .catch(function (err) {
+            libraryEditorState.saving = false;
+            libraryEditorState.error = err ? err.message : 'Could not save PDF links.';
+            render();
+          });
+        return;
+      }
+
       if (form.id === 'admin-recording-form') {
         apiFetch('/api/admin/recordings', {
           method: 'POST',
@@ -4461,7 +5285,7 @@
       }
     });
 
-    // Main content change delegation (radio options & unit drill select)
+    // Main content change delegation (radio options, unit drill select, slip image, library target)
     document.getElementById('main-content').addEventListener('change', function (event) {
       var radioChoice = event.target.closest('[data-quiz-choose]');
       if (radioChoice) {
@@ -4471,6 +5295,32 @@
           mcqQuiz.confirmSubmitPending = false;
           render();
         }
+        return;
+      }
+
+      var libTargetSel = event.target.closest('[data-admin-lib-target]');
+      if (libTargetSel) {
+        libraryEditorState.selectedTarget = libTargetSel.value;
+        libraryEditorState.msg = '';
+        libraryEditorState.error = '';
+        render();
+        return;
+      }
+
+      if (event.target && event.target.id === 'stu-slip-file') {
+        var file = event.target.files && event.target.files[0];
+        if (!file) return;
+        slipState.error = '';
+        slipState.msg = '';
+        resizeImageFileToDataUrl(file, 960, 0.78, function (err, dataUrl) {
+          if (err) {
+            slipState.error = err.message;
+            slipState.uploadPreviewUrl = '';
+          } else {
+            slipState.uploadPreviewUrl = dataUrl;
+          }
+          render();
+        });
         return;
       }
 
@@ -4494,6 +5344,7 @@
     document.getElementById('progress-reset-btn').addEventListener('click', function () {
       state.completedIds = [];
       STORAGE.saveState({ completedIds: [], recent: state.recent, theme: state.theme, mcqAttempts: state.mcqAttempts });
+      syncProgressToServer();
       renderProgressChecklist();
       render();
     });
@@ -4511,6 +5362,12 @@
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
+        if (slipState.lightboxUrl) {
+          slipState.lightboxUrl = '';
+          slipState.lightboxTitle = '';
+          render();
+          return;
+        }
         closePreviewModal();
         closeProgressModal();
         closeMobileDrawer();
@@ -4566,6 +5423,7 @@
     });
 
     fetchAdSettings();
+    fetchLibraryLinks();
     fetchRecordingStatus();
     restoreRecordingSessionOnBoot();
     render();
