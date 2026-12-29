@@ -671,7 +671,152 @@
         answer: 'Follow ECON CAMPUS on YouTube (@econcampus), Instagram (@yosantha_econ_rajaguru), and Facebook (facebook.com/econcampus) for lesson recordings, revision tips, and exam updates, or message the WhatsApp Assistant (070 644 4353) for immediate class assistance.',
         action: { label: 'Social & Contact Channels →', navSection: 'social-media' }
       }
-    ]
+    ],
+    examMarksAllocation: {
+      brand: 'ECON CAMPUS',
+      title: 'Exam Marks Allocation',
+      subtitle: 'Reported G.C.E. A/L mark weight across key units.',
+      syllabusTitleSi: 'විෂය නිර්දේශය',
+      maxGroupMarks: 34,
+      notes: [
+        {
+          id: 'structured-note',
+          tone: 'blue',
+          textSi: 'එක් ව්‍යුහගත ප්‍රශ්නයකට ලකුණු 20',
+          formula: '1 × 20 = 20 Marks'
+        },
+        {
+          id: 'mcq-note',
+          tone: 'emerald',
+          textSi: 'එක් MCQ ප්‍රශ්නයකට ලකුණු 2',
+          formula: '1 × 2 = 2 Marks'
+        }
+      ],
+      grades: [
+        {
+          id: 'grade-12',
+          titleSi: '12 ශ්‍රේණිය',
+          titleEn: 'Grade 12',
+          structuredTotal: 5,
+          mcqTotal: 25,
+          marksTotal: 150,
+          groups: [
+            {
+              id: 'g12-1',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1×20',
+              totalMarks: 28,
+              lessons: [
+                { id: 1, titleSi: 'ආර්ථික විද්‍යාව හැඳින්වීම', titleEn: 'Introduction to Economics', mcqCount: 4, mcqDisplay: '4×2' }
+              ]
+            },
+            {
+              id: 'g12-2',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 34,
+              lessons: [
+                { id: 2, titleSi: 'ඉල්ලුම සැපයුම සමතුලිතය හා නම්‍යතාවය', titleEn: 'Demand, Supply, Equilibrium & Elasticity', mcqCount: 7, mcqDisplay: '7' }
+              ]
+            },
+            {
+              id: 'g12-3',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 26,
+              lessons: [
+                { id: 3, titleSi: 'බදු හා සහනාධාර', titleEn: 'Taxes & Subsidies', mcqCount: 3, mcqDisplay: '3' }
+              ]
+            },
+            {
+              id: 'g12-4',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 28,
+              lessons: [
+                { id: 4, titleSi: 'නිෂ්පාදන පිරිවැය', titleEn: 'Production & Cost', mcqCount: 4, mcqDisplay: '4' }
+              ]
+            },
+            {
+              id: 'g12-5-6',
+              paired: true,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 34,
+              lessons: [
+                { id: 5, titleSi: 'ජාතික ගිණුම්කරණය', titleEn: 'National Accounting', mcqCount: 4, mcqDisplay: '4' },
+                { id: 6, titleSi: 'සාර්ව ආර්ථික සමතුලිතය', titleEn: 'Macroeconomic Equilibrium', mcqCount: 3, mcqDisplay: '3' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'grade-13',
+          titleSi: '13 ශ්‍රේණිය',
+          titleEn: 'Grade 13',
+          structuredTotal: 5,
+          mcqTotal: 25,
+          marksTotal: 150,
+          groups: [
+            {
+              id: 'g13-7',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 30,
+              lessons: [
+                { id: 7, titleSi: 'මුදල් බැංකු හා මිල මට්ටම්', titleEn: 'Money, Banking & Price Levels', mcqCount: 5, mcqDisplay: '5' }
+              ]
+            },
+            {
+              id: 'g13-8',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 30,
+              lessons: [
+                { id: 8, titleSi: 'රාජ්‍ය ආර්ථිකය', titleEn: 'Public Finance & Government Economy', mcqCount: 5, mcqDisplay: '5' }
+              ]
+            },
+            {
+              id: 'g13-9-10',
+              paired: true,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 34,
+              lessons: [
+                { id: 9, titleSi: 'අන්තර්ජාතික වෙළඳාම', titleEn: 'International Trade', mcqCount: 4, mcqDisplay: '4' },
+                { id: 10, titleSi: 'අන්තර්ජාතික මූල්‍ය', titleEn: 'International Finance', mcqCount: 3, mcqDisplay: '3' }
+              ]
+            },
+            {
+              id: 'g13-11',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 32,
+              lessons: [
+                { id: 11, titleSi: 'ආර්ථික වෘද්ධිය හා සංවර්ධනය', titleEn: 'Economic Growth & Development', mcqCount: 6, mcqDisplay: '6' }
+              ]
+            },
+            {
+              id: 'g13-12',
+              paired: false,
+              structuredCount: 1,
+              structuredDisplay: '1',
+              totalMarks: 24,
+              lessons: [
+                { id: 12, titleSi: 'ශ්‍රී ලංකා ආර්ථිකය', titleEn: 'Sri Lankan Economy', mcqCount: 2, mcqDisplay: '2' }
+              ]
+            }
+          ]
+        }
+      ]
+    }
   };
 
   if (typeof module !== 'undefined' && module.exports) {

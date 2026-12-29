@@ -265,3 +265,45 @@ test('getGradeBand, buildQuizQuestions, formatCountdownSeconds, scoreQuizAttempt
   assert.equal(history[0].id, 'a12');
 });
 
+test('examMarksAllocation matches exact G.C.E. A/L Grade 12 & 13 chart totals and paired units', () => {
+  const alloc = ECON_DATA.examMarksAllocation;
+  assert.ok(alloc);
+  assert.equal(alloc.brand, 'ECON CAMPUS');
+  assert.equal(alloc.title, 'Exam Marks Allocation');
+  assert.equal(alloc.grades.length, 2);
+  assert.equal(alloc.notes.length, 2);
+
+  const allLessonIds = [];
+  let grandStruct = 0;
+  let grandMcq = 0;
+  let grandMarks = 0;
+
+  alloc.grades.forEach((grade) => {
+    const structSum = grade.groups.reduce((acc, g) => acc + g.structuredCount, 0);
+    const mcqSum = grade.groups.reduce(
+      (acc, g) => acc + g.lessons.reduce((m, l) => m + l.mcqCount, 0),
+      0
+    );
+    const marksSum = grade.groups.reduce((acc, g) => acc + g.totalMarks, 0);
+
+    assert.equal(structSum, grade.structuredTotal);
+    assert.equal(mcqSum, grade.mcqTotal);
+    assert.equal(marksSum, grade.marksTotal);
+
+    grade.groups.forEach((g) => {
+      const groupMcq = g.lessons.reduce((m, l) => m + l.mcqCount, 0);
+      assert.equal(g.structuredCount * 20 + groupMcq * 2, g.totalMarks);
+      g.lessons.forEach((l) => allLessonIds.push(l.id));
+    });
+
+    grandStruct += structSum;
+    grandMcq += mcqSum;
+    grandMarks += marksSum;
+  });
+
+  assert.deepEqual(allLessonIds, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.equal(grandStruct, 10);
+  assert.equal(grandMcq, 50);
+  assert.equal(grandMarks, 300);
+});
+

@@ -304,7 +304,7 @@
     }
 
     var grids = Array.prototype.slice.call(
-      document.querySelectorAll('.studio-quick-section .studio-quick-grid')
+      document.querySelectorAll('.studio-quick-section .studio-quick-grid, .marks-chart-section .marks-chart-card')
     );
     if (!grids.length) return;
 
@@ -429,6 +429,201 @@
         '</label>'
       );
     }).join('');
+  }
+
+  function renderExamMarksChartSection() {
+    var alloc = DATA.examMarksAllocation;
+    if (!alloc || !Array.isArray(alloc.grades)) return '';
+
+    var maxMarks = alloc.maxGroupMarks || 34;
+
+    var desktopBodyRows = alloc.grades.map(function (grade) {
+      var gradeHeaderHtml =
+        '<tr class="marks-table-grade-row">' +
+          '<td class="marks-td-num marks-grade-corner"></td>' +
+          '<td class="marks-td-title">' +
+            '<span class="marks-grade-badge">' +
+              '<span class="marks-grade-si">' + escapeHtml(grade.titleSi) + '</span>' +
+              '<span class="marks-grade-en">' + escapeHtml(grade.titleEn) + '</span>' +
+            '</span>' +
+          '</td>' +
+          '<td class="marks-td-center marks-grade-subtotal tabular">' + escapeHtml(String(grade.structuredTotal)) + '</td>' +
+          '<td class="marks-td-center marks-grade-subtotal tabular">' + escapeHtml(String(grade.mcqTotal)) + '</td>' +
+          '<td class="marks-td-total marks-grade-total-cell tabular">' +
+            '<span class="marks-grade-total-pill">' + escapeHtml(String(grade.marksTotal)) + ' marks</span>' +
+          '</td>' +
+        '</tr>';
+
+      var groupRowsHtml = grade.groups.map(function (group) {
+        var pct = Math.max(18, Math.round((group.totalMarks / maxMarks) * 100));
+        var isPeak = group.totalMarks >= maxMarks;
+
+        if (group.paired && group.lessons.length === 2) {
+          var lA = group.lessons[0];
+          var lB = group.lessons[1];
+          return (
+            '<tr class="marks-data-row is-paired is-paired-top">' +
+              '<td class="marks-td-num tabular">' + escapeHtml(String(lA.id)) + '</td>' +
+              '<td class="marks-td-title is-paired-cell">' +
+                '<div class="marks-lesson-pair-row">' +
+                  '<div class="marks-lesson-copy">' +
+                    '<span class="marks-lesson-si">' + escapeHtml(lA.titleSi) + '</span>' +
+                    '<span class="marks-lesson-en">' + escapeHtml(lA.titleEn) + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</td>' +
+              '<td class="marks-td-center marks-td-shared tabular" rowspan="2">' +
+                '<div class="marks-shared-brace" aria-hidden="true"></div>' +
+                '<span class="marks-shared-val">' + escapeHtml(group.structuredDisplay) + '</span>' +
+                '<span class="marks-shared-note">Combined</span>' +
+              '</td>' +
+              '<td class="marks-td-center tabular">' + escapeHtml(lA.mcqDisplay) + '</td>' +
+              '<td class="marks-td-total marks-td-shared-total tabular" rowspan="2">' +
+                '<div class="marks-total-stack">' +
+                  '<span class="marks-total-num' + (isPeak ? ' is-peak' : '') + '">' + escapeHtml(String(group.totalMarks)) + '</span>' +
+                  '<div class="marks-mini-bar-track" aria-hidden="true"><span class="marks-mini-bar-fill' + (isPeak ? ' is-peak' : '') + '" style="width:' + pct + '%"></span></div>' +
+                  '<span class="marks-shared-note">Units ' + escapeHtml(String(lA.id)) + ' &amp; ' + escapeHtml(String(lB.id)) + '</span>' +
+                '</div>' +
+              '</td>' +
+            '</tr>' +
+            '<tr class="marks-data-row is-paired is-paired-bottom">' +
+              '<td class="marks-td-num tabular">' + escapeHtml(String(lB.id)) + '</td>' +
+              '<td class="marks-td-title is-paired-cell">' +
+                '<div class="marks-lesson-pair-row">' +
+                  '<div class="marks-lesson-copy">' +
+                    '<span class="marks-lesson-si">' + escapeHtml(lB.titleSi) + '</span>' +
+                    '<span class="marks-lesson-en">' + escapeHtml(lB.titleEn) + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</td>' +
+              '<td class="marks-td-center tabular">' + escapeHtml(lB.mcqDisplay) + '</td>' +
+            '</tr>'
+          );
+        }
+
+        var single = group.lessons[0];
+        return (
+          '<tr class="marks-data-row">' +
+            '<td class="marks-td-num tabular">' + escapeHtml(String(single.id)) + '</td>' +
+            '<td class="marks-td-title">' +
+              '<div class="marks-lesson-copy">' +
+                '<span class="marks-lesson-si">' + escapeHtml(single.titleSi) + '</span>' +
+                '<span class="marks-lesson-en">' + escapeHtml(single.titleEn) + '</span>' +
+              '</div>' +
+            '</td>' +
+            '<td class="marks-td-center tabular">' + escapeHtml(group.structuredDisplay) + '</td>' +
+            '<td class="marks-td-center tabular">' + escapeHtml(single.mcqDisplay) + '</td>' +
+            '<td class="marks-td-total tabular">' +
+              '<div class="marks-total-stack">' +
+                '<span class="marks-total-num' + (isPeak ? ' is-peak' : '') + '">' + escapeHtml(String(group.totalMarks)) + '</span>' +
+                '<div class="marks-mini-bar-track" aria-hidden="true"><span class="marks-mini-bar-fill' + (isPeak ? ' is-peak' : '') + '" style="width:' + pct + '%"></span></div>' +
+              '</div>' +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+
+      return gradeHeaderHtml + groupRowsHtml;
+    }).join('');
+
+    var mobileGroupsHtml = alloc.grades.map(function (grade) {
+      var cardsHtml = grade.groups.map(function (group) {
+        var pct = Math.max(18, Math.round((group.totalMarks / maxMarks) * 100));
+        var isPeak = group.totalMarks >= maxMarks;
+        var lessonListHtml = group.lessons.map(function (lesson) {
+          return (
+            '<div class="marks-m-lesson">' +
+              '<span class="marks-m-num tabular">' + escapeHtml(String(lesson.id)) + '</span>' +
+              '<div class="marks-m-copy">' +
+                '<span class="marks-lesson-si">' + escapeHtml(lesson.titleSi) + '</span>' +
+                '<span class="marks-lesson-en">' + escapeHtml(lesson.titleEn) + '</span>' +
+              '</div>' +
+              '<span class="marks-m-mcq tabular">MCQ ' + escapeHtml(lesson.mcqDisplay) + '</span>' +
+            '</div>'
+          );
+        }).join('');
+
+        return (
+          '<article class="marks-m-card' + (group.paired ? ' is-paired' : '') + '">' +
+            '<div class="marks-m-lessons">' + lessonListHtml + '</div>' +
+            '<div class="marks-m-footer">' +
+              '<div class="marks-m-stats">' +
+                '<span class="marks-m-stat">Structured: <strong class="tabular">' + escapeHtml(group.structuredDisplay) + (group.paired ? ' (Combined)' : '') + '</strong></span>' +
+              '</div>' +
+              '<div class="marks-m-total-wrap">' +
+                '<span class="marks-total-num tabular' + (isPeak ? ' is-peak' : '') + '">' + escapeHtml(String(group.totalMarks)) + ' marks</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="marks-mini-bar-track" aria-hidden="true"><span class="marks-mini-bar-fill' + (isPeak ? ' is-peak' : '') + '" style="width:' + pct + '%"></span></div>' +
+          '</article>'
+        );
+      }).join('');
+
+      return (
+        '<div class="marks-m-grade">' +
+          '<div class="marks-m-grade-header">' +
+            '<div class="marks-grade-badge">' +
+              '<span class="marks-grade-si">' + escapeHtml(grade.titleSi) + '</span>' +
+              '<span class="marks-grade-en">' + escapeHtml(grade.titleEn) + '</span>' +
+            '</div>' +
+            '<div class="marks-m-grade-totals tabular">' +
+              '<span><strong class="marks-grade-subtotal">' + escapeHtml(String(grade.structuredTotal)) + '</strong> Struct.</span>' +
+              '<span><strong class="marks-grade-subtotal">' + escapeHtml(String(grade.mcqTotal)) + '</strong> MCQ</span>' +
+              '<span class="marks-grade-total-pill">' + escapeHtml(String(grade.marksTotal)) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="marks-m-cards">' + cardsHtml + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var notesHtml = (alloc.notes || []).map(function (note) {
+      return (
+        '<div class="marks-callout is-' + escapeHtml(note.tone) + '">' +
+          '<span class="marks-callout-dot" aria-hidden="true"></span>' +
+          '<div class="marks-callout-copy">' +
+            '<span class="marks-callout-si">' + escapeHtml(note.textSi) + '</span>' +
+            '<span class="marks-callout-formula tabular">' + escapeHtml(note.formula) + '</span>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<section class="home-preview-section marks-chart-section" aria-label="Exam Marks Allocation">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">' + escapeHtml(alloc.title) + '</h2>' +
+            '<p class="section-subheading">' + escapeHtml(alloc.subtitle) + ' Full syllabus breakdown for Grade 12 &amp; Grade 13.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">View All 12 Lessons →</button>' +
+        '</div>' +
+        '<div class="marks-chart-card">' +
+          '<div class="marks-chart-banner">' +
+            '<span class="marks-banner-brand">' + escapeHtml(alloc.brand) + '</span>' +
+            '<span class="marks-banner-sub">' + escapeHtml(alloc.syllabusTitleSi) + ' · 10 Structured · 50 MCQ</span>' +
+          '</div>' +
+          '<div class="marks-table-wrap">' +
+            '<table class="marks-alloc-table">' +
+              '<thead>' +
+                '<tr>' +
+                  '<th scope="col" class="marks-th-num">පාඩම්</th>' +
+                  '<th scope="col" class="marks-th-title">' + escapeHtml(alloc.syllabusTitleSi) + '</th>' +
+                  '<th scope="col" class="marks-th-center">ව්‍යුහගත ප්‍රශ්න</th>' +
+                  '<th scope="col" class="marks-th-center">MCQ</th>' +
+                  '<th scope="col" class="marks-th-total">Total Marks</th>' +
+                '</tr>' +
+              '</thead>' +
+              '<tbody>' + desktopBodyRows + '</tbody>' +
+            '</table>' +
+          '</div>' +
+          '<div class="marks-mobile-wrap">' +
+            mobileGroupsHtml +
+          '</div>' +
+          '<div class="marks-callout-row">' + notesHtml + '</div>' +
+        '</div>' +
+      '</section>'
+    );
   }
 
   function renderHomePage() {
@@ -622,6 +817,8 @@
           '<div class="studio-quick-grid studio-quick-grid-3">' + quickArchivesHtml + '</div>' +
         '</div>' +
       '</section>' +
+
+      renderExamMarksChartSection() +
 
       '<section class="home-preview-section" aria-label="Social Media and Student Channels">' +
         renderSocialMediaSection(true) +
