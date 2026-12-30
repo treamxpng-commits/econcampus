@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "build": "node -e \"import('fs').then(fs=>{fs.mkdirSync('dist',{recursive:true});for(const f of ['index.html','google13c51b32e2aa42d0.html','ads.txt','favicon.ico','server.mjs','server-recordings.mjs','server-excel.mjs','css','js','public','src'])if(fs.existsSync(f))fs.cpSync(f,'dist/'+f,{recursive:true});console.log('Static HTML/CSS/JS build ready in dist/');})\"",
+    "build": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist',{recursive:true});for(const f of ['index.html','google13c51b32e2aa42d0.html','ads.txt','favicon.ico','server.mjs','server-recordings.mjs','server-excel.mjs','css','js','public'])if(fs.existsSync(f))fs.cpSync(f,'dist/'+f,{recursive:true,filter:(src)=>!src.endsWith('.test.js')&&!src.includes('assets/aistudio')&&!src.includes('assets\\\\aistudio')});if(fs.existsSync('src/assets'))fs.cpSync('src/assets','dist/src/assets',{recursive:true});console.log('Static HTML/CSS/JS build ready in dist/');})\"",
     "preview": "node server.mjs",
     "clean": "rm -rf dist",
     "lint": "node --check server.mjs server-recordings.mjs server-excel.mjs api/index.mjs js/data.js js/mcq-bank.js js/logic.js js/storage.js js/ads.js js/app.js && node --test js/logic.test.js server-recordings.test.mjs"

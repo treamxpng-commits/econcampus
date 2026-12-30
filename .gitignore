@@ -7,3 +7,9 @@ coverage/
 .env*
 !.env.example
 server-data/
+server-backups/
+*.tmp
+*.bak
+*.pem
+*.key
+.playwright-cli/

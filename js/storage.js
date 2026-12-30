@@ -2,8 +2,25 @@
   'use strict';
 
   var STORAGE_KEY = 'econ_campus_state_v1';
-  var REC_AUTH_LOCAL_KEY = 'econ_campus_rec_auth_v1';
-  var REC_AUTH_SESSION_KEY = 'econ_campus_rec_auth_session_v1';
+  var LEGACY_REC_AUTH_LOCAL_KEY = 'econ_campus_rec_auth_v1';
+  var LEGACY_REC_AUTH_SESSION_KEY = 'econ_campus_rec_auth_session_v1';
+
+  // Keep auth tokens strictly in memory (never in localStorage or sessionStorage).
+  // Cross-reload persistence is handled by the server-issued HttpOnly cookie.
+  var memoryAuth = null;
+
+  function purgeLegacyAuthStorage() {
+    try {
+      if (root.localStorage) {
+        root.localStorage.removeItem(LEGACY_REC_AUTH_LOCAL_KEY);
+      }
+    } catch (_err) {}
+    try {
+      if (root.sessionStorage) {
+        root.sessionStorage.removeItem(LEGACY_REC_AUTH_SESSION_KEY);
+      }
+    } catch (_err) {}
+  }
 
   function loadState() {
     try {
@@ -40,75 +57,27 @@
     }
   }
 
-  function parseRecordingAuthRaw(raw, staySignedIn) {
-    if (!raw) return null;
-    try {
-      var parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed.token !== 'string' || !parsed.token) {
-        return null;
-      }
-      return {
-        token: parsed.token,
-        user: parsed.user && typeof parsed.user === 'object' ? parsed.user : null,
-        staySignedIn: staySignedIn
-      };
-    } catch (_err) {
-      return null;
-    }
-  }
-
   function loadRecordingAuth() {
-    try {
-      var fromLocal = parseRecordingAuthRaw(root.localStorage.getItem(REC_AUTH_LOCAL_KEY), true);
-      if (fromLocal) return fromLocal;
-    } catch (_err) {
-      // Ignore storage read errors
-    }
-    try {
-      var fromSession = parseRecordingAuthRaw(root.sessionStorage.getItem(REC_AUTH_SESSION_KEY), false);
-      if (fromSession) return fromSession;
-    } catch (_err) {
-      // Ignore storage read errors
-    }
-    return null;
+    purgeLegacyAuthStorage();
+    return memoryAuth;
   }
 
   function saveRecordingAuth(auth) {
+    purgeLegacyAuthStorage();
     if (!auth || typeof auth.token !== 'string' || !auth.token) {
-      clearRecordingAuth();
+      memoryAuth = null;
       return;
     }
-    var staySignedIn = auth.staySignedIn !== false;
-    var payload = JSON.stringify({
+    memoryAuth = {
       token: auth.token,
-      user: auth.user || null,
-      savedAt: Date.now()
-    });
-
-    if (staySignedIn) {
-      try {
-        root.localStorage.setItem(REC_AUTH_LOCAL_KEY, payload);
-      } catch (_err) {}
-      try {
-        root.sessionStorage.removeItem(REC_AUTH_SESSION_KEY);
-      } catch (_err) {}
-    } else {
-      try {
-        root.sessionStorage.setItem(REC_AUTH_SESSION_KEY, payload);
-      } catch (_err) {}
-      try {
-        root.localStorage.removeItem(REC_AUTH_LOCAL_KEY);
-      } catch (_err) {}
-    }
+      user: auth.user && typeof auth.user === 'object' ? auth.user : null,
+      staySignedIn: auth.staySignedIn !== false
+    };
   }
 
   function clearRecordingAuth() {
-    try {
-      root.localStorage.removeItem(REC_AUTH_LOCAL_KEY);
-    } catch (_err) {}
-    try {
-      root.sessionStorage.removeItem(REC_AUTH_SESSION_KEY);
-    } catch (_err) {}
+    memoryAuth = null;
+    purgeLegacyAuthStorage();
   }
 
   root.EconStorage = {

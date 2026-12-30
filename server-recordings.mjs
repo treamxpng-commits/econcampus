@@ -7,9 +7,8 @@ import adsModule from './js/ads.js';
 const { sanitizeAdSettings } = adsModule;
 
 const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
-const cachedSecretsByDir = new Map();
 
-function getSessionSecret(baseDir) {
+function getSessionSecret() {
   const explicit = typeof process.env.SESSION_SECRET === 'string' ? process.env.SESSION_SECRET.trim() : '';
   if (explicit) {
     return crypto.createHash('sha256').update(explicit).digest();
@@ -18,33 +17,13 @@ function getSessionSecret(baseDir) {
   if (adminPass) {
     return crypto.createHmac('sha256', 'econ-campus-session-v1').update(adminPass).digest();
   }
-  if (baseDir && cachedSecretsByDir.has(baseDir)) {
-    return cachedSecretsByDir.get(baseDir);
-  }
-  if (baseDir && process.env.VERCEL !== '1') {
-    try {
-      const secretDir = path.join(baseDir, 'server-data');
-      const secretPath = path.join(secretDir, 'session-secret.txt');
-      if (fs.existsSync(secretPath)) {
-        const stored = fs.readFileSync(secretPath, 'utf8').trim();
-        if (stored.length >= 32) {
-          const derived = crypto.createHash('sha256').update(stored).digest();
-          cachedSecretsByDir.set(baseDir, derived);
-          return derived;
-        }
-      } else {
-        fs.mkdirSync(secretDir, { recursive: true });
-        const generated = crypto.randomBytes(32).toString('hex');
-        fs.writeFileSync(secretPath, generated, { encoding: 'utf8', mode: 0o600 });
-        const derived = crypto.createHash('sha256').update(generated).digest();
-        cachedSecretsByDir.set(baseDir, derived);
-        return derived;
-      }
-    } catch (_err) {
-      // Ignore read-only directories in serverless/test environments
-    }
-  }
   return FALLBACK_SESSION_SECRET;
+}
+
+function getEnvAdminTokenVersion() {
+  const adminPass = typeof process.env.ECON_ADMIN_PASSCODE === 'string' ? process.env.ECON_ADMIN_PASSCODE.trim() : '';
+  if (!adminPass) return null;
+  return `env:${crypto.createHash('sha256').update(adminPass).digest('hex').slice(0, 12)}`;
 }
 
 const SESSION_COOKIE_NAME = 'econ_session';
@@ -371,9 +350,13 @@ export function sanitizeHttpsUrl(rawUrl) {
   }
 }
 
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
+const DUMMY_PASSWORD_SALT = crypto.randomBytes(16).toString('hex');
+const DUMMY_PASSWORD_HASH = crypto.scryptSync('econ-campus-timing-dummy', DUMMY_PASSWORD_SALT, 64).toString('hex');
+
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64, SCRYPT_OPTIONS).toString('hex');
   return { salt, hash: derived };
 }
 
@@ -381,12 +364,23 @@ export function verifyPassword(password, salt, expectedHashHex) {
   if (typeof password !== 'string' || typeof salt !== 'string' || typeof expectedHashHex !== 'string') {
     return false;
   }
-  const actualBuf = crypto.scryptSync(password, salt, 64);
+  if (!salt || !/^[0-9a-f]+$/i.test(expectedHashHex)) {
+    return false;
+  }
+  const actualBuf = crypto.scryptSync(password, salt, 64, SCRYPT_OPTIONS);
   const expectedBuf = Buffer.from(expectedHashHex, 'hex');
   if (actualBuf.length !== expectedBuf.length) {
     return false;
   }
   return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function safeDecodePathParam(rawSegment) {
+  try {
+    return decodeURIComponent(rawSegment);
+  } catch (_err) {
+    return null;
+  }
 }
 
 function constantTimeStringDigestEqual(a, b) {
@@ -428,21 +422,22 @@ export function signSessionToken(payload, options = {}) {
   const body = {
     sub: payload.sub,
     role: payload.role,
-    exp: Date.now() + ttlMs
+    exp: Date.now() + ttlMs,
+    ...(payload.tv !== undefined ? { tv: payload.tv } : {})
   };
   const encoded = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', getSessionSecret(options.baseDir)).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token, options = {}) {
+export function verifySessionToken(token) {
   if (typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
 
-  const expectedSig = crypto.createHmac('sha256', getSessionSecret(options.baseDir)).update(encoded).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig, 'utf8');
   const expectedBuf = Buffer.from(expectedSig, 'utf8');
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -482,44 +477,40 @@ function parseCookies(req) {
   return map;
 }
 
+function isHttpsRequest(req) {
+  if (!req || !req.headers) return false;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https' || String(req.headers.origin || '').startsWith('https://');
+}
+
 function buildSessionCookieHeader(token, staySignedIn, req) {
-  const isSecure = Boolean(
-    req &&
-    req.headers &&
-    (String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ||
-      String(req.headers.origin || '').startsWith('https://'))
-  );
+  const isSecure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax'
+    isSecure ? 'SameSite=None' : 'SameSite=Lax'
   ];
   if (staySignedIn !== false) {
     parts.push(`Max-Age=${Math.floor(LONG_SESSION_TTL_MS / 1000)}`);
   }
   if (isSecure) {
-    parts.push('Secure');
+    parts.push('Secure', 'Partitioned');
   }
   return parts.join('; ');
 }
 
 function buildClearSessionCookieHeader(req) {
-  const isSecure = Boolean(
-    req &&
-    req.headers &&
-    (String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ||
-      String(req.headers.origin || '').startsWith('https://'))
-  );
+  const isSecure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    isSecure ? 'SameSite=None' : 'SameSite=Lax',
     'Max-Age=0'
   ];
   if (isSecure) {
-    parts.push('Secure');
+    parts.push('Secure', 'Partitioned');
   }
   return parts.join('; ');
 }
@@ -754,8 +745,27 @@ function validateSlipImageDataUrl(raw) {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.length > SLIP_MAX_DATA_URL_LENGTH) return false;
-  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+  const match = trimmed.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
     return false;
+  }
+  const declaredType = match[1];
+  const headerSlice = match[2].slice(0, 32);
+  let bytes;
+  try {
+    bytes = Buffer.from(headerSlice, 'base64');
+  } catch (_err) {
+    return false;
+  }
+  if (bytes.length < 12) return false;
+  if (declaredType === 'jpeg') {
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return false;
+  } else if (declaredType === 'png') {
+    if (bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) return false;
+  } else if (declaredType === 'webp') {
+    const riff = bytes.slice(0, 4).toString('ascii');
+    const webp = bytes.slice(8, 12).toString('ascii');
+    if (riff !== 'RIFF' || webp !== 'WEBP') return false;
   }
   return trimmed;
 }
@@ -840,10 +850,78 @@ function normalizeLoadedDb(parsed) {
 function getKvRestConfig() {
   const url = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
   const token = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  if (url && token && /^https?:\/\//i.test(url)) {
+  const requireHttps = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  const validScheme = requireHttps ? /^https:\/\//i.test(url) : /^https?:\/\//i.test(url);
+  if (url && token && validScheme) {
     return { url, token };
   }
   return null;
+}
+
+const BACKUP_RETENTION_DAYS = 14;
+const KV_BACKUP_KEY_PREFIX = 'econ_campus:recordings_db_backup_';
+const KV_BACKUP_TTL_SECONDS = BACKUP_RETENTION_DAYS * 24 * 60 * 60;
+
+function getUtcDateStamp() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getClientIp(req) {
+  if (!req || !req.headers) return 'unknown';
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (fwd) return fwd.slice(0, 64);
+  if (req.socket && typeof req.socket.remoteAddress === 'string') {
+    return req.socket.remoteAddress.slice(0, 64);
+  }
+  return 'unknown';
+}
+
+function createRateLimiter() {
+  const buckets = new Map();
+  const MAX_BUCKETS = 5000;
+
+  function check(key, maxHits, windowMs) {
+    const now = Date.now();
+    if (buckets.size > MAX_BUCKETS) {
+      for (const [k, entry] of buckets.entries()) {
+        if (entry.resetAt <= now) buckets.delete(k);
+      }
+      if (buckets.size > MAX_BUCKETS) {
+        buckets.clear();
+      }
+    }
+    let entry = buckets.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(key, entry);
+    }
+    if (entry.count >= maxHits) {
+      const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+    entry.count += 1;
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  return { check };
+}
+
+function isSameOriginOrCustomHeader(req) {
+  if (!req || !req.headers) return false;
+  const xrw = String(req.headers['x-requested-with'] || '').trim();
+  if (xrw === 'EconCampus') return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(expectedHost && originHost === expectedHost);
+  } catch (_err) {
+    return false;
+  }
 }
 
 export function createRecordingsService(baseDir, options = {}) {
@@ -934,29 +1012,95 @@ export function createRecordingsService(baseDir, options = {}) {
     }
   }
 
+  const backupsDir = path.join(dataDir, 'backups');
+  const rateLimiter = createRateLimiter();
+  let lastBackupDate = '';
+
+  function pruneOldLocalBackups() {
+    try {
+      if (!fs.existsSync(backupsDir)) return;
+      const files = fs.readdirSync(backupsDir)
+        .filter((f) => /^recordings-db-\d{4}-\d{2}-\d{2}\.json$/.test(f))
+        .sort()
+        .reverse();
+      files.slice(BACKUP_RETENTION_DAYS).forEach((oldFile) => {
+        try {
+          fs.unlinkSync(path.join(backupsDir, oldFile));
+        } catch (_err) {}
+      });
+    } catch (_err) {}
+  }
+
+  async function runDailyBackup(optionalDb = null, { force = false } = {}) {
+    const dateStamp = getUtcDateStamp();
+    if (!force && lastBackupDate === dateStamp) {
+      return { ok: true, skipped: true, dateStamp };
+    }
+    const db = optionalDb || await ensureDbLoaded();
+    const snapshot = JSON.stringify({
+      backupCreatedAt: new Date().toISOString(),
+      backupDate: dateStamp,
+      data: db
+    });
+
+    const kvConfig = getKvRestConfig();
+    if (kvConfig) {
+      const backupKey = `${KV_BACKUP_KEY_PREFIX}${dateStamp}`;
+      await runKvCommand(kvConfig, ['SETEX', backupKey, String(KV_BACKUP_TTL_SECONDS), snapshot]);
+      lastBackupDate = dateStamp;
+      return { ok: true, storage: 'kv', dateStamp, key: backupKey };
+    }
+
+    if (process.env.VERCEL === '1') {
+      return { ok: false, storage: 'ephemeral', dateStamp };
+    }
+
+    try {
+      fs.mkdirSync(backupsDir, { recursive: true, mode: 0o700 });
+      try { fs.chmodSync(dataDir, 0o700); } catch (_err) {}
+      try { fs.chmodSync(backupsDir, 0o700); } catch (_err) {}
+      const targetPath = path.join(backupsDir, `recordings-db-${dateStamp}.json`);
+      if (!force && fs.existsSync(targetPath)) {
+        lastBackupDate = dateStamp;
+        return { ok: true, skipped: true, storage: 'file', dateStamp };
+      }
+      const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, snapshot, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, targetPath);
+      pruneOldLocalBackups();
+      lastBackupDate = dateStamp;
+      return { ok: true, storage: 'file', dateStamp };
+    } catch (_err) {
+      return { ok: false, storage: 'file', dateStamp };
+    }
+  }
+
   async function writeDb(db) {
     const kvConfig = getKvRestConfig();
     if (kvConfig) {
       await runKvCommand(kvConfig, ['SET', KV_DB_KEY, JSON.stringify(db)]);
+      runDailyBackup(db).catch(() => {});
       return;
     }
 
     if (process.env.VERCEL === '1') {
       throw Object.assign(
-        new Error('Database storage is not connected on Vercel yet. Add Upstash Redis in Vercel Storage (or set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) and redeploy.'),
+        new Error('Cloud database storage is not connected on this host yet.'),
         { statusCode: 503 }
       );
     }
 
     try {
-      fs.mkdirSync(dataDir, { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+      try { fs.chmodSync(dataDir, 0o700); } catch (_err) {}
       const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmpPath, dbPath);
+      runDailyBackup(db).catch(() => {});
     } catch (err) {
       if (err && (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM')) {
         throw Object.assign(
-          new Error('Storage filesystem is read-only. Connect Upstash Redis in Vercel Storage (UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) and redeploy.'),
+          new Error('Database storage is temporarily read-only.'),
           { statusCode: 503 }
         );
       }
@@ -1000,6 +1144,9 @@ export function createRecordingsService(baseDir, options = {}) {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Permitted-Cross-Domain-Policies': 'none',
       ...extraHeaders
     });
     res.end(JSON.stringify(payload));
@@ -1024,6 +1171,13 @@ export function createRecordingsService(baseDir, options = {}) {
         }
       }
       if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+        try {
+          if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > maxBytes) {
+            return Promise.reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
+          }
+        } catch (_err) {
+          return Promise.reject(Object.assign(new Error('Invalid JSON object'), { statusCode: 400 }));
+        }
         return Promise.resolve(req.body);
       }
       return Promise.reject(Object.assign(new Error('Invalid JSON object'), { statusCode: 400 }));
@@ -1058,17 +1212,28 @@ export function createRecordingsService(baseDir, options = {}) {
           reject(Object.assign(new Error('Malformed JSON body'), { statusCode: 400 }));
         }
       });
-      req.on('error', (err) => {
-        reject(Object.assign(err, { statusCode: 400 }));
+      req.on('error', () => {
+        reject(Object.assign(new Error('Request stream error'), { statusCode: 400 }));
       });
     });
   }
 
-  function authenticateRequest(req, db) {
+  function getAdminTokenVersion(db) {
+    const envVer = getEnvAdminTokenVersion();
+    if (envVer) return envVer;
+    return Number(db && db.adminAuth && db.adminAuth.tokenVersion) || 1;
+  }
+
+  function getStudentTokenVersion(student) {
+    return Number(student && student.tokenVersion) || 1;
+  }
+
+  function authenticateRequest(req, db, { checkCsrf = false } = {}) {
     const header = req && req.headers && typeof req.headers.authorization === 'string'
       ? req.headers.authorization
       : '';
     let token = '';
+    let usedCookie = false;
     if (header.startsWith('Bearer ')) {
       const bearer = header.slice(7).trim();
       if (bearer && bearer !== '__cookie__') {
@@ -1079,20 +1244,35 @@ export function createRecordingsService(baseDir, options = {}) {
       const cookies = parseCookies(req);
       if (cookies[SESSION_COOKIE_NAME]) {
         token = cookies[SESSION_COOKIE_NAME];
+        usedCookie = true;
       }
     }
     if (!token) return null;
 
-    const session = verifySessionToken(token, { baseDir });
+    if (checkCsrf && usedCookie && req.method && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      if (!isSameOriginOrCustomHeader(req)) {
+        return { csrfError: true };
+      }
+    }
+
+    const session = verifySessionToken(token);
     if (!session) return null;
 
     if (session.role === 'admin') {
+      const expectedTv = getAdminTokenVersion(db);
+      if (session.tv !== undefined && session.tv !== expectedTv) {
+        return null;
+      }
       return { role: 'admin', sub: 'admin', name: 'Teacher Admin' };
     }
 
     if (session.role === 'student') {
       const student = db.students.find((s) => s.phone === session.sub);
       if (!student) return null;
+      const expectedTv = getStudentTokenVersion(student);
+      if (session.tv !== undefined && session.tv !== expectedTv) {
+        return null;
+      }
       return {
         role: 'student',
         sub: student.phone,
@@ -1104,6 +1284,23 @@ export function createRecordingsService(baseDir, options = {}) {
     }
 
     return null;
+  }
+
+  function requireAuth(req, res, db, requiredRole = null) {
+    const authUser = authenticateRequest(req, db, { checkCsrf: true });
+    if (authUser && authUser.csrfError) {
+      sendJson(res, 403, { error: 'Cross-site request blocked.' });
+      return null;
+    }
+    if (!authUser) {
+      sendJson(res, 401, { error: 'Authentication required.' });
+      return null;
+    }
+    if (requiredRole && authUser.role !== requiredRole) {
+      sendJson(res, 403, { error: requiredRole === 'admin' ? 'Teacher Admin access required.' : 'Student account required.' });
+      return null;
+    }
+    return authUser;
   }
 
   function sanitizeStudent(student) {
@@ -1172,9 +1369,34 @@ export function createRecordingsService(baseDir, options = {}) {
     };
   }
 
-  return async function handleApiRequest(req, res, rawUrlPath) {
+  async function handleApiRequest(req, res, rawUrlPath) {
     const urlPath = String(rawUrlPath || '/').split('?')[0];
     try {
+      const clientIp = getClientIp(req);
+      const generalLimit = rateLimiter.check(`api:${clientIp}`, 120, 60 * 1000);
+      if (!generalLimit.allowed) {
+        sendJson(res, 429, { error: 'Too many requests. Please slow down and try again shortly.' }, { 'Retry-After': String(generalLimit.retryAfterSec) });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/cron/backup') {
+        const cronSecret = typeof process.env.CRON_SECRET === 'string' ? process.env.CRON_SECRET.trim() : '';
+        if (!cronSecret) {
+          sendJson(res, 503, { error: 'Daily backup secret is not configured.' });
+          return;
+        }
+        const authHeader = String(req.headers && req.headers.authorization ? req.headers.authorization : '');
+        const expected = `Bearer ${cronSecret}`;
+        if (!constantTimeStringDigestEqual(authHeader, expected)) {
+          sendJson(res, 401, { error: 'Unauthorized.' });
+          return;
+        }
+        const loaded = await ensureDbLoaded();
+        const result = await runDailyBackup(loaded, { force: true });
+        sendJson(res, result.ok ? 200 : 503, { ok: result.ok, dateStamp: result.dateStamp });
+        return;
+      }
+
       const maxBodyBytes = (req.method === 'POST' && urlPath === '/api/student/slips')
         ? SLIP_MAX_BODY_BYTES
         : (req.method === 'PUT' && urlPath === '/api/admin/library/links')
@@ -1197,7 +1419,6 @@ export function createRecordingsService(baseDir, options = {}) {
           adminConfigured: isAdminConfigured(loadedDb),
           usingEnvPasscode: Boolean(getEnvAdminPasscode()),
           hasRecoveryKey: Boolean((loadedDb.adminAuth && loadedDb.adminAuth.recoveryHash) || getEnvAdminRecoveryKey()),
-          storageMode: getStorageMode(),
           ...(storageError ? { storageError: true } : {})
         });
         return;
@@ -1211,15 +1432,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'PUT' && urlPath === '/api/admin/ads/settings') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         const body = await bodyPromise;
         const incoming = body && typeof body === 'object' && body.settings ? body.settings : body;
         db.adSettings = sanitizeAdSettings(incoming);
@@ -1234,15 +1448,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'PUT' && urlPath === '/api/admin/library/links') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         const body = await bodyPromise;
         const incoming = body && typeof body === 'object' && body.overrides ? body.overrides : body;
         const validated = validateStrictLibraryOverrides(incoming);
@@ -1257,15 +1464,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'GET' && urlPath === '/api/student/progress') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'student') {
-          sendJson(res, 403, { error: 'Student account required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'student');
+        if (!authUser) return;
         const student = db.students.find((s) => s.phone === authUser.phone);
         if (!student) {
           sendJson(res, 404, { error: 'Student account not found.' });
@@ -1276,15 +1476,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'PUT' && urlPath === '/api/student/progress') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'student') {
-          sendJson(res, 403, { error: 'Student account required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'student');
+        if (!authUser) return;
         const student = db.students.find((s) => s.phone === authUser.phone);
         if (!student) {
           sendJson(res, 404, { error: 'Student account not found.' });
@@ -1304,15 +1497,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'GET' && urlPath === '/api/student/slips') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'student') {
-          sendJson(res, 403, { error: 'Student account required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'student');
+        if (!authUser) return;
         const studentMap = new Map(db.students.map((s) => [s.phone, s]));
         const slips = (Array.isArray(db.paymentSlips) ? db.paymentSlips : [])
           .filter((s) => s && s.studentPhone === authUser.phone)
@@ -1323,13 +1509,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/student/slips') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'student') {
-          sendJson(res, 403, { error: 'Student account required.' });
+        const authUser = requireAuth(req, res, db, 'student');
+        if (!authUser) return;
+        const slipLimit = rateLimiter.check(`slip:${authUser.phone}`, 5, 15 * 60 * 1000);
+        if (!slipLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many slip uploads. Please wait a few minutes and try again.' }, { 'Retry-After': String(slipLimit.retryAfterSec) });
           return;
         }
         const body = await bodyPromise;
@@ -1392,15 +1576,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'GET' && urlPath === '/api/admin/slips') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         const reqUrl = new URL(req.url || urlPath, 'http://localhost');
         const statusFilter = reqUrl.searchParams.get('status') || 'all';
         const studentMap = new Map(db.students.map((s) => [s.phone, s]));
@@ -1417,18 +1594,15 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath.startsWith('/api/admin/slips/') && urlPath.endsWith('/review')) {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
-        const slipId = decodeURIComponent(
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
+        const slipId = safeDecodePathParam(
           urlPath.slice('/api/admin/slips/'.length, -'/review'.length)
         );
+        if (!slipId) {
+          sendJson(res, 400, { error: 'Invalid payment slip ID.' });
+          return;
+        }
         const slip = (Array.isArray(db.paymentSlips) ? db.paymentSlips : []).find((s) => s && s.id === slipId);
         if (!slip) {
           sendJson(res, 404, { error: 'Payment slip not found.' });
@@ -1493,7 +1667,16 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/recordings/register') {
+        const regLimit = rateLimiter.check(`reg:${clientIp}`, 8, 60 * 60 * 1000);
+        if (!regLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many registration attempts. Please try again later.' }, { 'Retry-After': String(regLimit.retryAfterSec) });
+          return;
+        }
         const body = await bodyPromise;
+        if (typeof body.website === 'string' && body.website.trim().length > 0) {
+          sendJson(res, 400, { error: 'Registration could not be completed.' });
+          return;
+        }
         const phone = normalizePhoneNumber(body.phone);
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '';
@@ -1534,13 +1717,14 @@ export function createRecordingsService(baseDir, options = {}) {
           batch,
           passwordSalt: salt,
           passwordHash: hash,
+          tokenVersion: 1,
           paidMonths: [],
           createdAt: new Date().toISOString()
         };
         db.students.push(newStudent);
         await writeDb(db);
 
-        const token = signSessionToken({ sub: phone, role: 'student' }, { staySignedIn, baseDir });
+        const token = signSessionToken({ sub: phone, role: 'student', tv: 1 }, { staySignedIn });
         sendJson(res, 201, {
           token,
           user: sanitizeStudent(newStudent)
@@ -1549,6 +1733,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/recordings/login') {
+        const ipLoginLimit = rateLimiter.check(`login-ip:${clientIp}`, 25, 15 * 60 * 1000);
+        if (!ipLoginLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' }, { 'Retry-After': String(ipLoginLimit.retryAfterSec) });
+          return;
+        }
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const password = typeof body.password === 'string' ? body.password : '';
@@ -1559,13 +1748,19 @@ export function createRecordingsService(baseDir, options = {}) {
           return;
         }
 
+        const acctLimit = rateLimiter.check(`login-acct:${clientIp}:${phone}`, 10, 15 * 60 * 1000);
+        if (!acctLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many failed attempts for this account. Please wait 15 minutes.' }, { 'Retry-After': String(acctLimit.retryAfterSec) });
+          return;
+        }
+
         if (TEACHER_ADMIN_PHONES.has(phone)) {
           if (!isAdminConfigured(db)) {
             sendJson(res, 400, { error: 'Teacher Admin password is not set yet. Switch to the Teacher Admin tab to set it first.' });
             return;
           }
           if (verifyAdminPasscode(db, password)) {
-            const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn, baseDir });
+            const token = signSessionToken({ sub: 'admin', role: 'admin', tv: getAdminTokenVersion(db) }, { staySignedIn });
             sendJson(res, 200, {
               token,
               user: { role: 'admin', name: 'Teacher Admin', phone }
@@ -1574,18 +1769,23 @@ export function createRecordingsService(baseDir, options = {}) {
           }
           const studentMatch = db.students.find((s) => s.phone === phone);
           if (!studentMatch || !verifyPassword(password, studentMatch.passwordSalt, studentMatch.passwordHash)) {
-            sendJson(res, 401, { error: 'Invalid teacher passcode. Enter your Teacher Admin passcode or ECON_ADMIN_PASSCODE.' });
+            sendJson(res, 401, { error: 'Invalid phone number or password.' });
             return;
           }
         }
 
         const student = db.students.find((s) => s.phone === phone);
-        if (!student || !verifyPassword(password, student.passwordSalt, student.passwordHash)) {
+        if (!student) {
+          verifyPassword(password, DUMMY_PASSWORD_SALT, DUMMY_PASSWORD_HASH);
+          sendJson(res, 401, { error: 'Invalid phone number or password.' });
+          return;
+        }
+        if (!verifyPassword(password, student.passwordSalt, student.passwordHash)) {
           sendJson(res, 401, { error: 'Invalid phone number or password.' });
           return;
         }
 
-        const token = signSessionToken({ sub: student.phone, role: 'student' }, { staySignedIn, baseDir });
+        const token = signSessionToken({ sub: student.phone, role: 'student', tv: getStudentTokenVersion(student) }, { staySignedIn });
         sendJson(res, 200, {
           token,
           user: sanitizeStudent(student)
@@ -1594,6 +1794,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/recordings/reset-password') {
+        const resetLimit = rateLimiter.check(`reset:${clientIp}`, 12, 15 * 60 * 1000);
+        if (!resetLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many reset attempts. Please wait 15 minutes and try again.' }, { 'Retry-After': String(resetLimit.retryAfterSec) });
+          return;
+        }
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
         const resetCode = normalizeResetCode(body.resetCode);
@@ -1651,6 +1856,7 @@ export function createRecordingsService(baseDir, options = {}) {
         const nextCreds = hashPassword(newPassword);
         student.passwordSalt = nextCreds.salt;
         student.passwordHash = nextCreds.hash;
+        student.tokenVersion = getStudentTokenVersion(student) + 1;
         student.resetCodeSalt = null;
         student.resetCodeHash = null;
         student.resetCodeExpiresAt = null;
@@ -1658,7 +1864,7 @@ export function createRecordingsService(baseDir, options = {}) {
         student.passwordUpdatedAt = new Date().toISOString();
         await writeDb(db);
 
-        const token = signSessionToken({ sub: student.phone, role: 'student' }, { staySignedIn: true, baseDir });
+        const token = signSessionToken({ sub: student.phone, role: 'student', tv: student.tokenVersion }, { staySignedIn: true });
         sendJson(res, 200, {
           token,
           user: sanitizeStudent(student)
@@ -1667,6 +1873,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/claim') {
+        const claimLimit = rateLimiter.check(`admin-claim:${clientIp}`, 8, 15 * 60 * 1000);
+        if (!claimLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many setup attempts. Please wait 15 minutes.' }, { 'Retry-After': String(claimLimit.retryAfterSec) });
+          return;
+        }
         if (getEnvAdminPasscode() || (db.adminAuth && db.adminAuth.hash)) {
           sendJson(res, 409, { error: 'Teacher Admin passcode is already configured.' });
           return;
@@ -1684,6 +1895,7 @@ export function createRecordingsService(baseDir, options = {}) {
         db.adminAuth = {
           salt,
           hash,
+          tokenVersion: 1,
           recoverySalt: recoveryCreds.salt,
           recoveryHash: recoveryCreds.hash,
           recoveryAttempts: 0,
@@ -1692,7 +1904,7 @@ export function createRecordingsService(baseDir, options = {}) {
         };
         await writeDb(db);
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn: true, baseDir });
+        const token = signSessionToken({ sub: 'admin', role: 'admin', tv: 1 }, { staySignedIn: true });
         sendJson(res, 201, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' },
@@ -1702,6 +1914,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/login') {
+        const adminLoginLimit = rateLimiter.check(`admin-login:${clientIp}`, 10, 15 * 60 * 1000);
+        if (!adminLoginLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many admin sign-in attempts. Please wait 15 minutes and try again.' }, { 'Retry-After': String(adminLoginLimit.retryAfterSec) });
+          return;
+        }
         if (!isAdminConfigured(db)) {
           sendJson(res, 400, { error: 'Teacher Admin password is not set yet. Use the first-run setup form to create it.' });
           return;
@@ -1719,7 +1936,7 @@ export function createRecordingsService(baseDir, options = {}) {
           return;
         }
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn, baseDir });
+        const token = signSessionToken({ sub: 'admin', role: 'admin', tv: getAdminTokenVersion(db) }, { staySignedIn });
         sendJson(res, 200, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' }
@@ -1728,6 +1945,11 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/reset-passcode') {
+        const adminResetLimit = rateLimiter.check(`admin-reset:${clientIp}`, 8, 15 * 60 * 1000);
+        if (!adminResetLimit.allowed) {
+          sendJson(res, 429, { error: 'Too many recovery attempts. Please wait 15 minutes.' }, { 'Retry-After': String(adminResetLimit.retryAfterSec) });
+          return;
+        }
         if (getEnvAdminPasscode()) {
           sendJson(res, 409, {
             error: 'ECON_ADMIN_PASSCODE is active in your server environment. Update or remove ECON_ADMIN_PASSCODE in AI Studio Settings → Secrets or Vercel Environment Variables.'
@@ -1790,9 +2012,11 @@ export function createRecordingsService(baseDir, options = {}) {
         const nextPass = hashPassword(newPassword);
         const nextRecoveryKey = generateRecoveryKey();
         const nextRecovery = hashPassword(normalizeRecoveryKey(nextRecoveryKey));
+        const nextAdminTv = (Number(db.adminAuth && db.adminAuth.tokenVersion) || 1) + 1;
         db.adminAuth = {
           salt: nextPass.salt,
           hash: nextPass.hash,
+          tokenVersion: nextAdminTv,
           recoverySalt: nextRecovery.salt,
           recoveryHash: nextRecovery.hash,
           recoveryAttempts: 0,
@@ -1802,7 +2026,7 @@ export function createRecordingsService(baseDir, options = {}) {
         };
         await writeDb(db);
 
-        const token = signSessionToken({ sub: 'admin', role: 'admin' }, { staySignedIn: true, baseDir });
+        const token = signSessionToken({ sub: 'admin', role: 'admin', tv: nextAdminTv }, { staySignedIn: true });
         sendJson(res, 200, {
           token,
           user: { role: 'admin', name: 'Teacher Admin' },
@@ -1812,15 +2036,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/change-passcode') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         if (getEnvAdminPasscode()) {
           sendJson(res, 409, {
             error: 'ECON_ADMIN_PASSCODE is active in your server environment. Change it in AI Studio Settings → Secrets or Vercel Environment Variables.'
@@ -1855,9 +2072,11 @@ export function createRecordingsService(baseDir, options = {}) {
           recoveryHash = recoveryCreds.hash;
         }
 
+        const nextAdminTv = (Number(db.adminAuth && db.adminAuth.tokenVersion) || 1) + 1;
         db.adminAuth = {
           salt: nextPass.salt,
           hash: nextPass.hash,
+          tokenVersion: nextAdminTv,
           recoverySalt,
           recoveryHash,
           recoveryAttempts: 0,
@@ -1867,23 +2086,18 @@ export function createRecordingsService(baseDir, options = {}) {
         };
         await writeDb(db);
 
+        const freshToken = signSessionToken({ sub: 'admin', role: 'admin', tv: nextAdminTv }, { staySignedIn: true });
         sendJson(res, 200, {
           updated: true,
+          token: freshToken,
           ...(generatedRecoveryKey ? { recoveryKey: generatedRecoveryKey } : {})
-        });
+        }, { 'Set-Cookie': buildSessionCookieHeader(freshToken, true, req) });
         return;
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/recovery-key') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         if (getEnvAdminPasscode()) {
           sendJson(res, 409, {
             error: 'ECON_ADMIN_PASSCODE is active in your server environment. Recovery keys apply only when using a database-stored passcode.'
@@ -1909,25 +2123,43 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'GET' && urlPath === '/api/recordings') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Please log in with your phone number and password.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db);
+        if (!authUser) return;
         sendJson(res, 200, buildRecordingsResponse(db, authUser));
         return;
       }
 
+      if (req.method === 'GET' && urlPath === '/api/admin/backup') {
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
+        await runDailyBackup(db, { force: true });
+        const dateStamp = getUtcDateStamp();
+        const fileName = `econ-campus-backup-${dateStamp}.json`;
+        const safeBackup = {
+          backupCreatedAt: new Date().toISOString(),
+          backupDate: dateStamp,
+          students: db.students.map(sanitizeStudent),
+          recordings: db.recordings,
+          adSettings: sanitizeAdSettings(db.adSettings),
+          libraryOverrides: sanitizeLibraryOverrides(db.libraryOverrides),
+          paymentSlipsCount: Array.isArray(db.paymentSlips) ? db.paymentSlips.length : 0
+        };
+        const payload = Buffer.from(JSON.stringify(safeBackup, null, 2), 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${fileName}"`,
+          'Content-Length': String(payload.length),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'strict-origin-when-cross-origin'
+        });
+        res.end(payload);
+        return;
+      }
+
       if (req.method === 'GET' && urlPath === '/api/admin/students/export') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
         const sheets = buildStudentsWorkbookSheets(db.students.map(sanitizeStudent));
         const xlsxBuffer = buildXlsxBuffer(sheets);
         const dateStamp = new Date().toISOString().slice(0, 10);
@@ -1937,22 +2169,16 @@ export function createRecordingsService(baseDir, options = {}) {
           'Content-Disposition': `attachment; filename="${fileName}"`,
           'Content-Length': String(xlsxBuffer.length),
           'Cache-Control': 'no-store',
-          'X-Content-Type-Options': 'nosniff'
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'strict-origin-when-cross-origin'
         });
         res.end(xlsxBuffer);
         return;
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/students') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
 
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
@@ -1960,11 +2186,15 @@ export function createRecordingsService(baseDir, options = {}) {
         const batch = typeof body.batch === 'string' ? body.batch.trim() : '2027';
         const password = typeof body.password === 'string' ? body.password : '';
         const paidMonths = Array.isArray(body.paidMonths)
-          ? Array.from(new Set(body.paidMonths.filter(isValidMonthKey))).sort((a, b) => b.localeCompare(a))
+          ? Array.from(new Set(body.paidMonths.filter((m) => typeof m === 'string' && isValidMonthKey(m)))).sort((a, b) => b.localeCompare(a))
           : [];
 
         if (!phone) {
           sendJson(res, 400, { error: 'Enter a valid student phone number.' });
+          return;
+        }
+        if (TEACHER_ADMIN_PHONES.has(phone)) {
+          sendJson(res, 409, { error: 'Official teacher numbers cannot be assigned as student accounts.' });
           return;
         }
         if (!VALID_BATCHES.has(batch)) {
@@ -1988,6 +2218,7 @@ export function createRecordingsService(baseDir, options = {}) {
             const nextCreds = hashPassword(password);
             existing.passwordSalt = nextCreds.salt;
             existing.passwordHash = nextCreds.hash;
+            existing.tokenVersion = getStudentTokenVersion(existing) + 1;
             existing.resetCodeSalt = null;
             existing.resetCodeHash = null;
             existing.resetCodeExpiresAt = null;
@@ -2024,15 +2255,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/students/reset-code') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
 
         const body = await bodyPromise;
         const phone = normalizePhoneNumber(body.phone);
@@ -2070,15 +2294,8 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'POST' && urlPath === '/api/admin/recordings') {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
 
         const body = await bodyPromise;
         const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -2132,17 +2349,14 @@ export function createRecordingsService(baseDir, options = {}) {
       }
 
       if (req.method === 'DELETE' && urlPath.startsWith('/api/admin/recordings/')) {
-        const authUser = authenticateRequest(req, db);
-        if (!authUser) {
-          sendJson(res, 401, { error: 'Authentication required.' });
-          return;
-        }
-        if (authUser.role !== 'admin') {
-          sendJson(res, 403, { error: 'Teacher Admin access required.' });
-          return;
-        }
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
 
-        const id = decodeURIComponent(urlPath.slice('/api/admin/recordings/'.length));
+        const id = safeDecodePathParam(urlPath.slice('/api/admin/recordings/'.length));
+        if (!id) {
+          sendJson(res, 400, { error: 'Invalid recording ID.' });
+          return;
+        }
         const idx = db.recordings.findIndex((r) => r.id === id);
         if (idx === -1) {
           sendJson(res, 404, { error: 'Recording not found.' });
@@ -2157,10 +2371,13 @@ export function createRecordingsService(baseDir, options = {}) {
       sendJson(res, 404, { error: 'API route not found.' });
     } catch (err) {
       const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
-      if (status === 500) {
-        console.error('[recordings-api] unexpected error:', err);
+      if (status === 500 && process.env.NODE_ENV !== 'production') {
+        console.error('[recordings-api] error code:', err && err.code ? err.code : 'UNKNOWN');
       }
-      sendJson(res, status, { error: status === 500 ? 'Internal server error.' : err.message });
+      sendJson(res, status, { error: status === 500 ? 'Something went wrong. Please try again.' : err.message });
     }
-  };
+  }
+
+  handleApiRequest.runDailyBackup = () => runDailyBackup();
+  return handleApiRequest;
 }

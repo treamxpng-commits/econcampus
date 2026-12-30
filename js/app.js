@@ -2756,9 +2756,16 @@
     );
   }
 
+  function isSafeSlipDataUrl(url) {
+    return typeof url === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url.trim());
+  }
+
   function apiFetch(url, options) {
     var opts = options || {};
-    var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    var headers = Object.assign({
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'EconCampus'
+    }, opts.headers || {});
     if (recordingSession.token && recordingSession.token !== '__cookie__') {
       headers.Authorization = 'Bearer ' + recordingSession.token;
     }
@@ -2784,7 +2791,7 @@
     recordingSession.successMsg = '';
     render();
 
-    var headers = {};
+    var headers = { 'X-Requested-With': 'EconCampus' };
     if (recordingSession.token && recordingSession.token !== '__cookie__') {
       headers.Authorization = 'Bearer ' + recordingSession.token;
     }
@@ -2825,6 +2832,58 @@
       .catch(function (err) {
         recordingSession.exportingExcel = false;
         recordingSession.error = err ? err.message : 'Could not download student Excel sheet.';
+        render();
+      });
+  }
+
+  function downloadAdminBackup() {
+    if (recordingSession.backingUp) return;
+    recordingSession.backingUp = true;
+    recordingSession.error = '';
+    recordingSession.successMsg = '';
+    render();
+
+    var headers = { 'X-Requested-With': 'EconCampus' };
+    if (recordingSession.token && recordingSession.token !== '__cookie__') {
+      headers.Authorization = 'Bearer ' + recordingSession.token;
+    }
+
+    fetch('/api/admin/backup', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: headers
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            throw new Error(data && data.error ? data.error : 'Could not create database backup (' + res.status + ').');
+          });
+        }
+        var disposition = res.headers.get('Content-Disposition') || '';
+        var match = disposition.match(/filename="([^"]+)"/i);
+        var filename = match ? match[1] : 'econ-campus-backup.json';
+        return res.blob().then(function (blob) {
+          return { blob: blob, filename: filename };
+        });
+      })
+      .then(function (result) {
+        var objectUrl = URL.createObjectURL(result.blob);
+        var link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = result.filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
+
+        recordingSession.backingUp = false;
+        recordingSession.successMsg = 'Backup saved and downloaded: ' + result.filename;
+        render();
+      })
+      .catch(function (err) {
+        recordingSession.backingUp = false;
+        recordingSession.error = err ? err.message : 'Could not download database backup.';
         render();
       });
   }
@@ -2894,8 +2953,8 @@
     recordingSession.loading = true;
     render();
     var reqHeaders = recordingSession.token && recordingSession.token !== '__cookie__'
-      ? { Authorization: 'Bearer ' + recordingSession.token }
-      : {};
+      ? { Authorization: 'Bearer ' + recordingSession.token, 'X-Requested-With': 'EconCampus' }
+      : { 'X-Requested-With': 'EconCampus' };
     fetch('/api/recordings', {
       method: 'GET',
       credentials: 'same-origin',
@@ -3062,6 +3121,10 @@
             '<div class="form-field">' +
               '<label for="rec-reg-password" class="form-label">Create Password (min 6 characters)</label>' +
               renderPasswordInput('rec-reg-password', 'password', 'Choose a secure password', 'new-password') +
+            '</div>' +
+            '<div class="sr-only" aria-hidden="true">' +
+              '<label for="rec-reg-website">Website</label>' +
+              '<input id="rec-reg-website" name="website" type="text" tabindex="-1" autocomplete="off" />' +
             '</div>' +
             '<button type="submit" class="btn btn-primary btn-full">' +
               (recordingSession.loading ? 'Creating Account...' : 'Register &amp; Enter RECORDING →') +
@@ -3492,6 +3555,9 @@
               '<p class="section-subheading">Manage student phone logins, issue reset codes, unlock paid months, and upload month-wise class recording links.</p>' +
             '</div>' +
             '<div class="list-row-actions admin-header-actions">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-admin-download-backup="1"' + (recordingSession.backingUp ? ' disabled' : '') + ' aria-label="Save and download a database backup snapshot">' +
+                '<span>' + escapeHtml(recordingSession.backingUp ? 'Backing up...' : 'Backup (.json)') + '</span>' +
+              '</button>' +
               '<button type="button" class="btn btn-excel btn-sm" data-admin-export-excel="1"' + (recordingSession.exportingExcel ? ' disabled' : '') + ' aria-label="Download all registered student details as a month-wise Excel sheet">' +
                 excelIconSvg +
                 '<span>' + escapeHtml(excelBtnLabel) + '</span>' +
@@ -3619,7 +3685,7 @@
   }
 
   function renderSlipLightbox() {
-    if (!slipState.lightboxUrl) return '';
+    if (!slipState.lightboxUrl || !isSafeSlipDataUrl(slipState.lightboxUrl)) return '';
     return (
       '<div class="slip-lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Payment slip preview" data-slip-lightbox-close="1">' +
         '<div class="slip-lightbox-panel">' +
@@ -3754,7 +3820,7 @@
       bodyHtml = '<div class="admin-slips-grid">' + filtered.map(function (slip) {
         var st = LOGIC.formatSlipStatusLabel(slip.status);
         var busy = slipState.reviewingId === slip.id;
-        var thumbHtml = slip.slipDataUrl
+        var thumbHtml = isSafeSlipDataUrl(slip.slipDataUrl)
           ? '<button type="button" class="slip-thumb-btn" data-slip-view="' + escapeHtml(slip.id) + '" data-slip-scope="admin" aria-label="Enlarge payment slip for ' + escapeHtml(slip.studentName) + '"><img src="' + escapeHtml(slip.slipDataUrl) + '" alt="Payment slip from ' + escapeHtml(slip.studentName) + '" class="slip-thumb-img" /></button>'
           : '<div class="slip-no-img">Text Ref</div>';
         return (
@@ -4421,7 +4487,7 @@
         recordingSession.selectedBatch = 'all';
         recordingSession.error = '';
         recordingSession.successMsg = 'You have been signed out.';
-        fetch('/api/recordings/logout', { method: 'POST', credentials: 'same-origin' }).catch(function () {});
+        fetch('/api/recordings/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'EconCampus' } }).catch(function () {});
         render();
         return;
       }
@@ -4598,6 +4664,11 @@
             recordingSession.error = err ? err.message : 'Could not issue reset code.';
             render();
           });
+        return;
+      }
+
+      if (event.target.closest('[data-admin-download-backup]')) {
+        downloadAdminBackup();
         return;
       }
 
@@ -4840,13 +4911,20 @@
 
       if (form.id === 'rec-login-form') {
         var loginStay = formData.get('staySignedIn') === '1';
+        var loginPhone = String(formData.get('phone') || '').trim();
+        var loginPass = String(formData.get('password') || '');
+        if (!LOGIC.normalizePhoneNumber(loginPhone) || !loginPass) {
+          recordingSession.error = 'Enter a valid phone number and password.';
+          render();
+          return;
+        }
         recordingSession.loading = true;
         render();
         apiFetch('/api/recordings/login', {
           method: 'POST',
           body: JSON.stringify({
-            phone: String(formData.get('phone') || ''),
-            password: String(formData.get('password') || ''),
+            phone: loginPhone,
+            password: loginPass,
             staySignedIn: loginStay
           })
         })
@@ -4866,8 +4944,20 @@
       }
 
       if (form.id === 'rec-student-reset-form') {
+        var stuResetPhone = String(formData.get('phone') || '').trim();
+        var stuResetCode = String(formData.get('resetCode') || '').trim();
         var stuNewPass = String(formData.get('newPassword') || '');
         var stuConfirmPass = String(formData.get('confirmPassword') || '');
+        if (!LOGIC.normalizePhoneNumber(stuResetPhone) || !stuResetCode) {
+          recordingSession.error = 'Enter your registered phone number and reset code.';
+          render();
+          return;
+        }
+        if (stuNewPass.length < 6 || stuNewPass.length > 128) {
+          recordingSession.error = 'New password must be between 6 and 128 characters.';
+          render();
+          return;
+        }
         if (stuNewPass !== stuConfirmPass) {
           recordingSession.error = 'New passwords do not match.';
           render();
@@ -4878,8 +4968,8 @@
         apiFetch('/api/recordings/reset-password', {
           method: 'POST',
           body: JSON.stringify({
-            phone: String(formData.get('phone') || ''),
-            resetCode: String(formData.get('resetCode') || ''),
+            phone: stuResetPhone,
+            resetCode: stuResetCode,
             newPassword: stuNewPass
           })
         })
@@ -4901,15 +4991,34 @@
       }
 
       if (form.id === 'rec-register-form') {
+        var regName = String(formData.get('name') || '').trim();
+        var regPhone = String(formData.get('phone') || '').trim();
+        var regPass = String(formData.get('password') || '');
+        if (regName.length < 2 || regName.length > 80) {
+          recordingSession.error = 'Enter your full name (2 to 80 characters).';
+          render();
+          return;
+        }
+        if (!LOGIC.normalizePhoneNumber(regPhone)) {
+          recordingSession.error = 'Enter a valid mobile phone number.';
+          render();
+          return;
+        }
+        if (regPass.length < 6 || regPass.length > 128) {
+          recordingSession.error = 'Password must be between 6 and 128 characters.';
+          render();
+          return;
+        }
         recordingSession.loading = true;
         render();
         apiFetch('/api/recordings/register', {
           method: 'POST',
           body: JSON.stringify({
-            name: String(formData.get('name') || ''),
-            phone: String(formData.get('phone') || ''),
+            name: regName,
+            phone: regPhone,
             batch: String(formData.get('batch') || '2027'),
-            password: String(formData.get('password') || ''),
+            password: regPass,
+            website: String(formData.get('website') || ''),
             staySignedIn: true
           })
         })
@@ -4932,6 +5041,11 @@
       if (form.id === 'rec-admin-claim-form') {
         var pass = String(formData.get('password') || '');
         var confirmPass = String(formData.get('confirmPassword') || '');
+        if (pass.length < 6 || pass.length > 128) {
+          recordingSession.error = 'Teacher Admin password must be 6 to 128 characters.';
+          render();
+          return;
+        }
         if (pass !== confirmPass) {
           recordingSession.error = 'Passwords do not match.';
           render();
@@ -5043,6 +5157,10 @@
           })
         })
           .then(function (data) {
+            if (data && data.token) {
+              recordingSession.token = data.token;
+              persistRecordingSession(true);
+            }
             recordingSession.successMsg = 'Teacher Admin passcode updated successfully.';
             if (data && data.recoveryKey) {
               recordingSession.issuedRecoveryKey = data.recoveryKey;

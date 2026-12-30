@@ -243,7 +243,7 @@ test('Vercel without KV storage allows ECON_ADMIN_PASSCODE login and returns 503
 
     const statusRes = await invokeApi(handler, { method: 'GET', url: '/api/recordings/status' });
     assert.equal(statusRes.status, 200);
-    assert.equal(statusRes.body.storageMode, 'ephemeral');
+    assert.equal(statusRes.body.storageMode, undefined);
     assert.equal(statusRes.body.adminConfigured, true);
 
     const adminLoginRes = await invokeApi(handler, {
@@ -259,7 +259,7 @@ test('Vercel without KV storage allows ECON_ADMIN_PASSCODE login and returns 503
       body: { name: 'Kasun Perera', phone: '0719998888', batch: '2027', password: 'password123' }
     });
     assert.equal(regRes.status, 503);
-    assert.match(regRes.body.error, /Upstash Redis/i);
+    assert.match(regRes.body.error, /Cloud database storage/i);
   } finally {
     if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
     if (prevPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevPass; else delete process.env.ECON_ADMIN_PASSCODE;
@@ -444,12 +444,13 @@ test('teacher admin claim recovery key, forgot passcode reset + key rotation, lo
     });
     assert.equal(goodChange.status, 200);
     assert.equal(goodChange.body.updated, true);
+    assert.ok(goodChange.body.token);
 
-    // Teacher can also regenerate recovery key while logged in
+    // Teacher can also regenerate recovery key using the rotated session token
     const regenRes = await invokeApi(handler, {
       method: 'POST',
       url: '/api/admin/recovery-key',
-      headers: { authorization: `Bearer ${claimRes.body.token}` },
+      headers: { authorization: `Bearer ${goodChange.body.token}` },
       body: {}
     });
     assert.equal(regenRes.status, 200);
@@ -562,10 +563,10 @@ test('persistent HttpOnly cookie auth survives local restarts, handles /api/reco
 
     const cookiePair = setCookieHeader.split(';')[0];
 
-    // Confirm local session-secret.txt was generated
-    assert.ok(fs.existsSync(path.join(tmpDir, 'server-data', 'session-secret.txt')));
+    // Confirm no plaintext session-secret.txt is written to disk
+    assert.equal(fs.existsSync(path.join(tmpDir, 'server-data', 'session-secret.txt')), false);
 
-    // Fresh service instance using same tmpDir validates cookie across server restarts
+    // Fresh service instance validates cookie in same process memory fallback
     const handler2 = createRecordingsService(tmpDir);
     const sessionRes = await invokeApi(handler2, {
       method: 'GET',
@@ -1203,3 +1204,167 @@ test('student progress sync sanitizes lesson IDs and persists MCQ attempts acros
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('security hardening: rate limiting, honeypot, CSRF, token revocation, magic bytes, malformed path params, and daily backups', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-sec-test-'));
+  const prevVercel = process.env.VERCEL;
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  const prevCronSecret = process.env.CRON_SECRET;
+  delete process.env.VERCEL;
+  delete process.env.ECON_ADMIN_PASSCODE;
+  process.env.CRON_SECRET = 'TestCronSecret2026!';
+
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // 1. Registration honeypot blocks automated bot signups
+    const botRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Bot User', phone: '0779990001', batch: '2027', password: 'Password123!', website: 'https://spam.example' }
+    });
+    assert.equal(botRes.status, 400);
+
+    // 2. Claim Teacher Admin & verify session
+    const claimRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/claim',
+      body: { password: 'AdminSecure1!' }
+    });
+    assert.equal(claimRes.status, 201);
+    const oldAdminToken = claimRes.body.token;
+
+    // 3. Register student and verify cookie CSRF guard
+    const stuRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Safe Student', phone: '0774445566', batch: '2027', password: 'StudentSecure1!' }
+    });
+    assert.equal(stuRes.status, 201);
+    const stuCookie = stuRes.headers['Set-Cookie'].split(';')[0];
+
+    const csrfBlocked = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/student/progress',
+      headers: { cookie: stuCookie, origin: 'https://evil.example', host: 'econcampus.site' },
+      body: { completedIds: [1] }
+    });
+    assert.equal(csrfBlocked.status, 403);
+
+    const csrfAllowed = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/student/progress',
+      headers: { cookie: stuCookie, 'x-requested-with': 'EconCampus' },
+      body: { completedIds: [1, 2] }
+    });
+    assert.equal(csrfAllowed.status, 200);
+
+    // 4. Slip image magic-byte check rejects disguised non-image base64
+    const fakePng = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+    const badSlipRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/student/slips',
+      headers: { cookie: stuCookie, 'x-requested-with': 'EconCampus' },
+      body: { month: '2026-12', slipDataUrl: fakePng }
+    });
+    assert.equal(badSlipRes.status, 400);
+
+    // 5. Malformed percent-encoding returns 400 instead of 500
+    const badPathRes = await invokeApi(handler, {
+      method: 'DELETE',
+      url: '/api/admin/recordings/%E0%A4%A',
+      headers: { authorization: `Bearer ${oldAdminToken}` }
+    });
+    assert.equal(badPathRes.status, 400);
+
+    // 6. Changing Teacher Admin passcode immediately revokes old token
+    const changeRes = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/change-passcode',
+      headers: { authorization: `Bearer ${oldAdminToken}` },
+      body: { currentPassword: 'AdminSecure1!', newPassword: 'AdminSecure2!' }
+    });
+    assert.equal(changeRes.status, 200);
+    assert.ok(changeRes.body.token);
+
+    const oldTokenCheck = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${oldAdminToken}` }
+    });
+    assert.equal(oldTokenCheck.status, 401);
+
+    const newTokenCheck = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/recordings',
+      headers: { authorization: `Bearer ${changeRes.body.token}` }
+    });
+    assert.equal(newTokenCheck.status, 200);
+
+    // 7. Daily backup endpoint & cron secret protection
+    const cronUnauth = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/cron/backup'
+    });
+    assert.equal(cronUnauth.status, 401);
+
+    const cronOk = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/cron/backup',
+      headers: { authorization: 'Bearer TestCronSecret2026!' }
+    });
+    assert.equal(cronOk.status, 200);
+    assert.equal(cronOk.body.ok, true);
+
+    const backupsDir = path.join(tmpDir, 'server-data', 'backups');
+    assert.ok(fs.existsSync(backupsDir));
+    const backupFiles = fs.readdirSync(backupsDir).filter((f) => f.endsWith('.json'));
+    assert.ok(backupFiles.length >= 1);
+
+    const adminBackup = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/backup',
+      headers: { authorization: `Bearer ${changeRes.body.token}` }
+    });
+    assert.equal(adminBackup.status, 200);
+    assert.equal(adminBackup.headers['X-Content-Type-Options'], 'nosniff');
+
+    const studentBackupBlocked = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/admin/backup',
+      headers: { cookie: stuCookie }
+    });
+    assert.equal(studentBackupBlocked.status, 403);
+
+    // 8. Excel export neutralizes formula injection payloads
+    const xlsxBuf = buildXlsxBuffer(buildStudentsWorkbookSheets([
+      { name: '=CMD|\'/C calc\'!A0', phone: '0771112223', batch: '2027', paidMonths: ['2026-12'], createdAt: '2026-12-01T00:00:00Z' }
+    ]));
+    assert.ok(Buffer.isBuffer(xlsxBuf) && xlsxBuf.length > 0);
+    const inflatedRaw = xlsxBuf.toString('latin1');
+    assert.equal(inflatedRaw.includes('=CMD'), false);
+
+    // 9. Rate limiter stops brute-force login spam with 429
+    let hit429 = false;
+    for (let i = 0; i < 14; i++) {
+      const attempt = await invokeApi(handler, {
+        method: 'POST',
+        url: '/api/admin/login',
+        headers: { 'x-forwarded-for': '203.0.113.55' },
+        body: { password: 'WrongPassword!' }
+      });
+      if (attempt.status === 429) {
+        hit429 = true;
+        assert.ok(attempt.headers['Retry-After']);
+        break;
+      }
+    }
+    assert.equal(hit429, true);
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    if (prevCronSecret !== undefined) process.env.CRON_SECRET = prevCronSecret; else delete process.env.CRON_SECRET;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

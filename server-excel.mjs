@@ -54,6 +54,17 @@ export function sanitizeSheetName(rawName, usedNames = new Set()) {
   return candidate;
 }
 
+function neutralizeExcelFormula(value) {
+  const str = String(value == null ? '' : value);
+  if (!str) return '';
+  const first = str.charCodeAt(0);
+  // Prefix values starting with =, +, -, @, tab, or CR to prevent spreadsheet formula execution
+  if (first === 61 || first === 43 || first === 45 || first === 64 || first === 9 || first === 13) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 function escapeXml(value) {
   return String(value == null ? '' : value)
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -372,7 +383,7 @@ function buildWorksheetXml(sheet) {
         if (typeof value === 'number' && Number.isFinite(value)) {
           return `<c r="${ref}" s="${styleIdx}"><v>${value}</v></c>`;
         }
-        return `<c r="${ref}" t="inlineStr" s="${styleIdx}"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+        return `<c r="${ref}" t="inlineStr" s="${styleIdx}"><is><t xml:space="preserve">${escapeXml(neutralizeExcelFormula(value))}</t></is></c>`;
       })
       .join('');
     rowsXml.push(`<row r="${excelRow}" ht="20" customHeight="1">${cellsXml}</row>`);
