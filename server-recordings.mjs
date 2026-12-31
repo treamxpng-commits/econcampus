@@ -732,11 +732,241 @@ function sanitizeStudentProgress(raw) {
     }
   }
 
+  const validPlannerStatuses = new Set(['not_started', 'in_progress', 'revised', 'mastered']);
+  const rawPlanner = input.planner && typeof input.planner === 'object' ? input.planner : {};
+  let weeklyHours = Math.round(Number(rawPlanner.weeklyHours));
+  if (!Number.isFinite(weeklyHours) || weeklyHours < 1) weeklyHours = 12;
+  if (weeklyHours > 80) weeklyHours = 80;
+
+  const unitStatuses = {};
+  const rawStatuses = rawPlanner.unitStatuses && typeof rawPlanner.unitStatuses === 'object' ? rawPlanner.unitStatuses : {};
+  for (let i = 1; i <= 12; i += 1) {
+    const key = String(i);
+    unitStatuses[key] = validPlannerStatuses.has(rawStatuses[key]) ? rawStatuses[key] : 'not_started';
+  }
+
+  const plannerTasks = [];
+  if (Array.isArray(rawPlanner.tasks)) {
+    for (const task of rawPlanner.tasks.slice(0, 20)) {
+      if (!task || typeof task !== 'object') continue;
+      const text = typeof task.text === 'string' ? task.text.trim().slice(0, 140) : '';
+      if (!text) continue;
+      const id = typeof task.id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(task.id)
+        ? task.id
+        : `task-${plannerTasks.length + 1}`;
+      plannerTasks.push({ id, text, done: Boolean(task.done) });
+    }
+  }
+
+  const planner = {
+    weeklyHours,
+    unitStatuses,
+    notes: typeof rawPlanner.notes === 'string' ? rawPlanner.notes.slice(0, 1200) : '',
+    tasks: plannerTasks,
+    updatedAt: typeof rawPlanner.updatedAt === 'string' ? rawPlanner.updatedAt.slice(0, 40) : new Date().toISOString()
+  };
+
+  const masteredSet = new Set();
+  if (Array.isArray(input.masteredFlashcards)) {
+    for (const cardId of input.masteredFlashcards) {
+      if (typeof cardId !== 'string') continue;
+      const cleanId = cardId.trim();
+      if (/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) {
+        masteredSet.add(cleanId);
+        if (masteredSet.size >= 100) break;
+      }
+    }
+  }
+  const masteredFlashcards = Array.from(masteredSet);
+
   return {
     completedIds,
     recent,
     mcqAttempts,
+    planner,
+    masteredFlashcards,
     updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : new Date().toISOString()
+  };
+}
+
+function sanitizeSiteSettings(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const n = input.notice && typeof input.notice === 'object' ? input.notice : {};
+  const b = input.bankDetails && typeof input.bankDetails === 'object' ? input.bankDetails : {};
+  const validActionUrl = sanitizeHttpsUrl(n.actionUrl);
+  const tone = n.tone === 'success' || n.tone === 'warning' ? n.tone : 'info';
+
+  return {
+    notice: {
+      enabled: Boolean(n.enabled),
+      title: typeof n.title === 'string' ? n.title.trim().slice(0, 100) : '',
+      message: typeof n.message === 'string' ? n.message.trim().slice(0, 320) : '',
+      tone,
+      actionLabel: typeof n.actionLabel === 'string' ? n.actionLabel.trim().slice(0, 40) : '',
+      actionUrl: typeof validActionUrl === 'string' ? validActionUrl : ''
+    },
+    bankDetails: {
+      bankName: typeof b.bankName === 'string' ? b.bankName.trim().slice(0, 80) : '',
+      branch: typeof b.branch === 'string' ? b.branch.trim().slice(0, 80) : '',
+      accountName: typeof b.accountName === 'string' ? b.accountName.trim().slice(0, 100) : '',
+      accountNumber: typeof b.accountNumber === 'string' ? b.accountNumber.trim().slice(0, 40) : '',
+      feeNote: typeof b.feeNote === 'string' ? b.feeNote.trim().slice(0, 120) : '',
+      instructions: typeof b.instructions === 'string' ? b.instructions.trim().slice(0, 320) : ''
+    },
+    updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt.slice(0, 40) : ''
+  };
+}
+
+function validateStrictSiteSettings(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const n = input.notice && typeof input.notice === 'object' ? input.notice : {};
+  const b = input.bankDetails && typeof input.bankDetails === 'object' ? input.bankDetails : {};
+
+  const actionUrlCheck = sanitizeHttpsUrl(n.actionUrl);
+  if (actionUrlCheck === false) {
+    return { error: 'Notice action link must be a valid https:// URL.' };
+  }
+
+  const title = typeof n.title === 'string' ? n.title.trim().slice(0, 100) : '';
+  if (Boolean(n.enabled) && !title) {
+    return { error: 'Enter a notice title before enabling the Live Class Notice.' };
+  }
+
+  const tone = n.tone === 'success' || n.tone === 'warning' ? n.tone : 'info';
+
+  return {
+    settings: {
+      notice: {
+        enabled: Boolean(n.enabled),
+        title,
+        message: typeof n.message === 'string' ? n.message.trim().slice(0, 320) : '',
+        tone,
+        actionLabel: typeof n.actionLabel === 'string' ? n.actionLabel.trim().slice(0, 40) : '',
+        actionUrl: typeof actionUrlCheck === 'string' ? actionUrlCheck : ''
+      },
+      bankDetails: {
+        bankName: typeof b.bankName === 'string' ? b.bankName.trim().slice(0, 80) : '',
+        branch: typeof b.branch === 'string' ? b.branch.trim().slice(0, 80) : '',
+        accountName: typeof b.accountName === 'string' ? b.accountName.trim().slice(0, 100) : '',
+        accountNumber: typeof b.accountNumber === 'string' ? b.accountNumber.trim().slice(0, 40) : '',
+        feeNote: typeof b.feeNote === 'string' ? b.feeNote.trim().slice(0, 120) : '',
+        instructions: typeof b.instructions === 'string' ? b.instructions.trim().slice(0, 320) : ''
+      },
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
+function sanitizeTimetableOverrides(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const rawBatches = Array.isArray(input.batches) ? input.batches : [];
+  const seen = new Set();
+  const batches = [];
+
+  for (const b of rawBatches) {
+    if (!b || typeof b !== 'object') continue;
+    const id = String(b.id || '').trim();
+    if (!VALID_BATCHES.has(id) || seen.has(id)) continue;
+    const validZoom = sanitizeHttpsUrl(b.zoomUrl);
+    const sections = [];
+    if (Array.isArray(b.sections)) {
+      for (const sec of b.sections.slice(0, 8)) {
+        if (!sec || typeof sec !== 'object') continue;
+        const items = Array.isArray(sec.items)
+          ? sec.items
+              .map((item) => (typeof item === 'string' ? item.trim().slice(0, 160) : ''))
+              .filter(Boolean)
+              .slice(0, 12)
+          : [];
+        if (items.length === 0) continue;
+        sections.push({
+          title: typeof sec.title === 'string' ? sec.title.trim().slice(0, 80) : 'Class Schedule',
+          divided: Boolean(sec.divided),
+          bulleted: Boolean(sec.bulleted),
+          items
+        });
+      }
+    }
+    seen.add(id);
+    batches.push({
+      id,
+      mode: typeof b.mode === 'string' ? b.mode.trim().slice(0, 40) : '',
+      platform: typeof b.platform === 'string' ? b.platform.trim().slice(0, 40) : '',
+      batchTitle: typeof b.batchTitle === 'string' ? b.batchTitle.trim().slice(0, 80) : '',
+      zoomUrl: typeof validZoom === 'string' ? validZoom : '',
+      sections
+    });
+  }
+
+  return {
+    batches,
+    updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt.slice(0, 40) : ''
+  };
+}
+
+function validateStrictTimetableOverrides(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { error: 'Invalid timetable payload.' };
+  }
+  const rawBatches = raw.batches === undefined ? [] : raw.batches;
+  if (!Array.isArray(rawBatches)) {
+    return { error: 'Timetable batches must be a list.' };
+  }
+  const seen = new Set();
+  const batches = [];
+
+  for (const b of rawBatches) {
+    if (!b || typeof b !== 'object') continue;
+    const id = String(b.id || '').trim();
+    if (!VALID_BATCHES.has(id)) {
+      return { error: `Invalid batch ID: ${id}. Must be 2028, 2027, or 7teen.` };
+    }
+    if (seen.has(id)) continue;
+
+    const zoomCheck = sanitizeHttpsUrl(b.zoomUrl);
+    if (zoomCheck === false) {
+      return { error: `Zoom link for batch ${id} must be a valid https:// URL.` };
+    }
+
+    const sections = [];
+    if (b.sections !== undefined) {
+      if (!Array.isArray(b.sections)) {
+        return { error: `Sections for batch ${id} must be a list.` };
+      }
+      for (const sec of b.sections.slice(0, 8)) {
+        if (!sec || typeof sec !== 'object') continue;
+        const items = Array.isArray(sec.items)
+          ? sec.items
+              .map((item) => (typeof item === 'string' ? item.trim().slice(0, 160) : ''))
+              .filter(Boolean)
+              .slice(0, 12)
+          : [];
+        if (items.length === 0) continue;
+        sections.push({
+          title: typeof sec.title === 'string' ? sec.title.trim().slice(0, 80) : 'Class Schedule',
+          divided: Boolean(sec.divided),
+          bulleted: Boolean(sec.bulleted),
+          items
+        });
+      }
+    }
+
+    seen.add(id);
+    batches.push({
+      id,
+      mode: typeof b.mode === 'string' ? b.mode.trim().slice(0, 40) : '',
+      platform: typeof b.platform === 'string' ? b.platform.trim().slice(0, 40) : '',
+      batchTitle: typeof b.batchTitle === 'string' ? b.batchTitle.trim().slice(0, 80) : '',
+      zoomUrl: typeof zoomCheck === 'string' ? zoomCheck : '',
+      sections
+    });
+  }
+
+  return {
+    overrides: {
+      batches,
+      updatedAt: new Date().toISOString()
+    }
   };
 }
 
@@ -797,7 +1027,9 @@ function createInitialDb() {
     appliedSeeds: [SEED_2027_DEC_ID, SEED_2027_DEC_FREE_ALL_ID],
     adSettings: sanitizeAdSettings(null),
     paymentSlips: [],
-    libraryOverrides: sanitizeLibraryOverrides(null)
+    libraryOverrides: sanitizeLibraryOverrides(null),
+    siteSettings: sanitizeSiteSettings(null),
+    timetableOverrides: sanitizeTimetableOverrides(null)
   };
 }
 
@@ -843,6 +1075,8 @@ function normalizeLoadedDb(parsed) {
     adSettings: sanitizeAdSettings(parsed && parsed.adSettings),
     paymentSlips: Array.isArray(parsed && parsed.paymentSlips) ? parsed.paymentSlips : [],
     libraryOverrides: sanitizeLibraryOverrides(parsed && parsed.libraryOverrides),
+    siteSettings: sanitizeSiteSettings(parsed && parsed.siteSettings),
+    timetableOverrides: sanitizeTimetableOverrides(parsed && parsed.timetableOverrides),
     _migrated: migrated
   };
 }
@@ -1365,6 +1599,8 @@ export function createRecordingsService(baseDir, options = {}) {
       students: isAdmin ? db.students.map(sanitizeStudent) : undefined,
       adSettings: isAdmin ? sanitizeAdSettings(db.adSettings) : undefined,
       libraryOverrides: isAdmin ? sanitizeLibraryOverrides(db.libraryOverrides) : undefined,
+      siteSettings: isAdmin ? sanitizeSiteSettings(db.siteSettings) : undefined,
+      timetableOverrides: isAdmin ? sanitizeTimetableOverrides(db.timetableOverrides) : undefined,
       pendingSlipsCount
     };
   }
@@ -1463,6 +1699,48 @@ export function createRecordingsService(baseDir, options = {}) {
         return;
       }
 
+      if (req.method === 'GET' && urlPath === '/api/site/settings') {
+        sendJson(res, 200, { settings: sanitizeSiteSettings(db.siteSettings) });
+        return;
+      }
+
+      if (req.method === 'PUT' && urlPath === '/api/admin/site/settings') {
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
+        const body = await bodyPromise;
+        const incoming = body && typeof body === 'object' && body.settings ? body.settings : body;
+        const validated = validateStrictSiteSettings(incoming);
+        if (validated.error) {
+          sendJson(res, 400, { error: validated.error });
+          return;
+        }
+        db.siteSettings = validated.settings;
+        await writeDb(db);
+        sendJson(res, 200, { settings: db.siteSettings });
+        return;
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/timetable') {
+        sendJson(res, 200, { overrides: sanitizeTimetableOverrides(db.timetableOverrides) });
+        return;
+      }
+
+      if (req.method === 'PUT' && urlPath === '/api/admin/timetable') {
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
+        const body = await bodyPromise;
+        const incoming = body && typeof body === 'object' && body.overrides ? body.overrides : body;
+        const validated = validateStrictTimetableOverrides(incoming);
+        if (validated.error) {
+          sendJson(res, 400, { error: validated.error });
+          return;
+        }
+        db.timetableOverrides = validated.overrides;
+        await writeDb(db);
+        sendJson(res, 200, { overrides: db.timetableOverrides });
+        return;
+      }
+
       if (req.method === 'GET' && urlPath === '/api/student/progress') {
         const authUser = requireAuth(req, res, db, 'student');
         if (!authUser) return;
@@ -1488,6 +1766,8 @@ export function createRecordingsService(baseDir, options = {}) {
           completedIds: body.completedIds,
           recent: body.recent,
           mcqAttempts: body.mcqAttempts,
+          planner: body.planner,
+          masteredFlashcards: body.masteredFlashcards,
           updatedAt: new Date().toISOString()
         });
         student.progress = cleanProgress;
@@ -2142,6 +2422,8 @@ export function createRecordingsService(baseDir, options = {}) {
           recordings: db.recordings,
           adSettings: sanitizeAdSettings(db.adSettings),
           libraryOverrides: sanitizeLibraryOverrides(db.libraryOverrides),
+          siteSettings: sanitizeSiteSettings(db.siteSettings),
+          timetableOverrides: sanitizeTimetableOverrides(db.timetableOverrides),
           paymentSlipsCount: Array.isArray(db.paymentSlips) ? db.paymentSlips.length : 0
         };
         const payload = Buffer.from(JSON.stringify(safeBackup, null, 2), 'utf8');
@@ -2251,6 +2533,67 @@ export function createRecordingsService(baseDir, options = {}) {
         db.students.push(created);
         await writeDb(db);
         sendJson(res, 201, { student: sanitizeStudent(created) });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/admin/students/bulk') {
+        const authUser = requireAuth(req, res, db, 'admin');
+        if (!authUser) return;
+
+        const body = await bodyPromise;
+        const action = typeof body.action === 'string' ? body.action.trim() : '';
+        const month = typeof body.month === 'string' ? body.month.trim() : '';
+        const rawPhones = Array.isArray(body.phones) ? body.phones : [];
+
+        if (action !== 'unlock_month' && action !== 'remove_month') {
+          sendJson(res, 400, { error: 'Select a valid bulk action (unlock_month or remove_month).' });
+          return;
+        }
+        if (!isValidMonthKey(month)) {
+          sendJson(res, 400, { error: 'Select a valid month (YYYY-MM).' });
+          return;
+        }
+        if (rawPhones.length === 0 || rawPhones.length > 500) {
+          sendJson(res, 400, { error: 'Select between 1 and 500 students for a bulk update.' });
+          return;
+        }
+
+        const phoneSet = new Set();
+        rawPhones.forEach((p) => {
+          const norm = normalizePhoneNumber(typeof p === 'string' ? p : '');
+          if (norm && !TEACHER_ADMIN_PHONES.has(norm)) {
+            phoneSet.add(norm);
+          }
+        });
+
+        let updatedCount = 0;
+        db.students.forEach((stu) => {
+          if (!stu || !phoneSet.has(stu.phone)) return;
+          const current = Array.isArray(stu.paidMonths) ? stu.paidMonths : [];
+          if (action === 'unlock_month') {
+            if (!current.includes(month)) {
+              stu.paidMonths = Array.from(new Set([...current, month])).sort((a, b) => b.localeCompare(a));
+              updatedCount += 1;
+            }
+          } else {
+            if (current.includes(month)) {
+              stu.paidMonths = current.filter((m) => m !== month);
+              updatedCount += 1;
+            }
+          }
+        });
+
+        if (updatedCount > 0) {
+          await writeDb(db);
+        }
+
+        sendJson(res, 200, {
+          updatedCount,
+          selectedCount: phoneSet.size,
+          month,
+          action,
+          students: db.students.map(sanitizeStudent)
+        });
         return;
       }
 

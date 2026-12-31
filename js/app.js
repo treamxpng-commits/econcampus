@@ -3,9 +3,14 @@
 
   var DATA = root.ECON_DATA;
   var MCQ_BANK = root.ECON_MCQ_BANK || [];
+  var FLASHCARDS = root.ECON_FLASHCARDS || [];
   var LOGIC = root.EconLogic;
   var STORAGE = root.EconStorage;
   var ADS = root.ECON_ADS;
+
+  var TIMETABLE_BASELINE = (DATA && DATA.campusDetails && DATA.campusDetails.classDetails && Array.isArray(DATA.campusDetails.classDetails.batches))
+    ? JSON.parse(JSON.stringify(DATA.campusDetails.classDetails.batches))
+    : [];
 
   var adState = {
     settings: ADS ? ADS.createDefaultSettings() : null,
@@ -157,6 +162,162 @@
       });
   }
 
+  var siteSettingsState = {
+    settings: LOGIC && typeof LOGIC.sanitizeSiteSettings === 'function'
+      ? LOGIC.sanitizeSiteSettings(null)
+      : { notice: { enabled: false, title: '', message: '', tone: 'info', actionLabel: '', actionUrl: '' }, bankDetails: { bankName: '', branch: '', accountName: '', accountNumber: '', feeNote: '', instructions: '' } },
+    saving: false,
+    msg: '',
+    error: '',
+    copiedBank: false
+  };
+
+  var adminToolsState = {
+    analyticsMonth: '2026-12',
+    studentQuery: '',
+    batchFilter: 'all',
+    paidStatusFilter: 'all',
+    selectedPhones: [],
+    bulkMonth: '2026-12',
+    bulkBusy: false,
+    msg: '',
+    error: ''
+  };
+
+  var plannerUiState = {
+    msg: '',
+    copied: false
+  };
+
+  var timetableState = {
+    overrides: LOGIC && typeof LOGIC.sanitizeTimetableOverrides === 'function'
+      ? LOGIC.sanitizeTimetableOverrides(null)
+      : { batches: [], updatedAt: '' },
+    selectedBatchId: '2028',
+    saving: false,
+    msg: '',
+    error: ''
+  };
+
+  var flashcardUiState = {
+    lessonId: 'all',
+    category: 'all',
+    orderIds: FLASHCARDS.map(function (c) { return c.id; }),
+    currentIndex: 0,
+    flipped: false
+  };
+
+  function getFilteredFlashcards() {
+    var rawFiltered = LOGIC && typeof LOGIC.filterFlashcards === 'function'
+      ? LOGIC.filterFlashcards(FLASHCARDS, flashcardUiState.lessonId, flashcardUiState.category)
+      : FLASHCARDS.slice();
+    var byId = {};
+    rawFiltered.forEach(function (c) { byId[c.id] = c; });
+    var ordered = [];
+    flashcardUiState.orderIds.forEach(function (id) {
+      if (byId[id]) {
+        ordered.push(byId[id]);
+        delete byId[id];
+      }
+    });
+    Object.keys(byId).forEach(function (k) {
+      ordered.push(byId[k]);
+    });
+    return ordered;
+  }
+
+  function fetchTimetableOverrides() {
+    fetch('/api/timetable', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.overrides && LOGIC && typeof LOGIC.sanitizeTimetableOverrides === 'function') {
+          var next = LOGIC.sanitizeTimetableOverrides(data.overrides);
+          if (JSON.stringify(next) !== JSON.stringify(timetableState.overrides)) {
+            timetableState.overrides = next;
+            if (state.activeSection === 'class-details' || state.activeSection === 'home' || state.activeSection === 'recording') {
+              render();
+            }
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  function fetchSiteSettings() {
+    fetch('/api/site/settings', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.settings && LOGIC && typeof LOGIC.sanitizeSiteSettings === 'function') {
+          var next = LOGIC.sanitizeSiteSettings(data.settings);
+          if (JSON.stringify(next) !== JSON.stringify(siteSettingsState.settings)) {
+            siteSettingsState.settings = next;
+            render();
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  function renderLiveNoticeBanner() {
+    var notice = siteSettingsState.settings && siteSettingsState.settings.notice;
+    if (!notice || !notice.enabled || !notice.title) return '';
+    var toneClass = notice.tone === 'warning' ? 'is-warning' : (notice.tone === 'success' ? 'is-success' : 'is-info');
+    var safeUrl = LOGIC && typeof LOGIC.validateHttpsUrl === 'function' ? LOGIC.validateHttpsUrl(notice.actionUrl) : false;
+    var actionHtml = (safeUrl && typeof safeUrl === 'string')
+      ? '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm live-notice-action">' + escapeHtml(notice.actionLabel || 'Open Link') + ' ↗</a>'
+      : '';
+    return (
+      '<section class="live-notice-banner ' + toneClass + '" role="status" aria-label="Live Class Notice">' +
+        '<div class="live-notice-body">' +
+          '<span class="live-notice-dot" aria-hidden="true"></span>' +
+          '<div class="live-notice-copy">' +
+            '<strong class="live-notice-title">' + escapeHtml(notice.title) + '</strong>' +
+            (notice.message ? '<span class="live-notice-msg">' + escapeHtml(notice.message) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        actionHtml +
+      '</section>'
+    );
+  }
+
+  var GRAPH_LAB_PRESETS = {
+    equilibrium: { label: 'Market Equilibrium', a: 120, b: 1.0, c: 20, d: 1.0, t: 0 },
+    demandIncrease: { label: 'Increase in Demand', a: 150, b: 1.0, c: 20, d: 1.0, t: 0 },
+    taxInelastic: { label: 'Tax (Inelastic D)', a: 164, b: 2.4, c: 20, d: 0.6, t: 24 },
+    taxElastic: { label: 'Tax (Elastic D)', a: 110, b: 0.4, c: 15, d: 1.6, t: 24 },
+    supplyShock: { label: 'Supply Shock', a: 120, b: 1.0, c: 55, d: 1.0, t: 0 },
+    reset: { label: 'Reset', a: 120, b: 1.0, c: 20, d: 1.0, t: 0 }
+  };
+
+  var graphLabState = {
+    demandIntercept: 120,
+    demandSlope: 1.0,
+    supplyIntercept: 20,
+    supplySlope: 1.0,
+    specificTax: 0,
+    activePreset: 'equilibrium'
+  };
+
+  function markStudyActivityToday() {
+    if (LOGIC && typeof LOGIC.recordStudyActivityDay === 'function') {
+      state.studyDays = LOGIC.recordStudyActivityDay(state.studyDays);
+    }
+  }
+
+  function persistLocalState() {
+    STORAGE.saveState({
+      completedIds: state.completedIds,
+      recent: state.recent,
+      theme: state.theme,
+      mcqAttempts: state.mcqAttempts,
+      planner: state.planner,
+      masteredFlashcards: state.masteredFlashcards,
+      studyDays: state.studyDays,
+      missedQuestionIds: state.missedQuestionIds,
+      recordingBookmarks: state.recordingBookmarks
+    });
+  }
+
   var progressSyncTimer = null;
 
   function syncProgressToServer() {
@@ -169,7 +330,9 @@
         body: JSON.stringify({
           completedIds: state.completedIds,
           recent: state.recent,
-          mcqAttempts: state.mcqAttempts
+          mcqAttempts: state.mcqAttempts,
+          planner: state.planner,
+          masteredFlashcards: state.masteredFlashcards
         })
       }).catch(function () {
         // Fail silently when offline; localStorage still holds state
@@ -186,27 +349,30 @@
           {
             completedIds: state.completedIds,
             recent: state.recent,
-            mcqAttempts: state.mcqAttempts
+            mcqAttempts: state.mcqAttempts,
+            planner: state.planner,
+            masteredFlashcards: state.masteredFlashcards
           },
           data.progress
         );
         var changed = JSON.stringify(merged.completedIds) !== JSON.stringify(state.completedIds)
           || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(state.mcqAttempts)
-          || JSON.stringify(merged.recent) !== JSON.stringify(state.recent);
+          || JSON.stringify(merged.recent) !== JSON.stringify(state.recent)
+          || JSON.stringify(merged.planner) !== JSON.stringify(state.planner)
+          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(state.masteredFlashcards);
         state.completedIds = merged.completedIds;
         state.recent = merged.recent;
         state.mcqAttempts = merged.mcqAttempts;
-        STORAGE.saveState({
-          completedIds: state.completedIds,
-          recent: state.recent,
-          theme: state.theme,
-          mcqAttempts: state.mcqAttempts
-        });
+        state.planner = merged.planner;
+        state.masteredFlashcards = merged.masteredFlashcards;
+        persistLocalState();
         if (changed) {
           render();
         }
         var serverDiff = JSON.stringify(merged.completedIds) !== JSON.stringify(data.progress.completedIds || [])
-          || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(data.progress.mcqAttempts || []);
+          || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(data.progress.mcqAttempts || [])
+          || JSON.stringify(merged.planner) !== JSON.stringify(data.progress.planner || {})
+          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(data.progress.masteredFlashcards || []);
         if (serverDiff) {
           syncProgressToServer();
         }
@@ -277,6 +443,11 @@
     completedIds: [],
     recent: [],
     mcqAttempts: [],
+    planner: LOGIC && typeof LOGIC.sanitizePlannerState === 'function' ? LOGIC.sanitizePlannerState(null) : { weeklyHours: 12, unitStatuses: {}, notes: '', tasks: [], updatedAt: '' },
+    masteredFlashcards: [],
+    studyDays: [],
+    missedQuestionIds: [],
+    recordingBookmarks: {},
     theme: 'dark'
   };
 
@@ -292,6 +463,18 @@
     lessons: {
       title: 'All Lessons',
       subtitle: 'Lessons 01 to 12 · Sinhala Medium Modules & Self Exams'
+    },
+    'study-planner': {
+      title: 'Study Planner',
+      subtitle: 'Personal August 2027 A/L revision plan weighted by exam marks'
+    },
+    flashcards: {
+      title: 'Sinhala Flashcards',
+      subtitle: 'Active recall definitions and formulas across Units 01 to 12'
+    },
+    'graph-lab': {
+      title: 'Graph Lab',
+      subtitle: 'Interactive Supply, Demand, Specific Tax & Deadweight Loss Visualizer'
     },
     'reading-books': {
       title: 'Reading Books',
@@ -374,7 +557,11 @@
     issuedRecoveryKey: null,
     selectedMonth: 'all',
     selectedBatch: 'all',
+    selectedLessonId: 'all',
+    searchQuery: '',
     activeRecordingId: null,
+    activeStartSec: 0,
+    bookmarkError: '',
     recordings: [],
     availableMonths: [],
     students: [],
@@ -531,13 +718,12 @@
   }
 
   function toggleLessonCompletion(lessonId) {
+    var wasCompleted = state.completedIds.indexOf(lessonId) !== -1;
     state.completedIds = LOGIC.toggleCompletedLesson(state.completedIds, lessonId);
-    STORAGE.saveState({
-      completedIds: state.completedIds,
-      recent: state.recent,
-      theme: state.theme,
-      mcqAttempts: state.mcqAttempts
-    });
+    if (!wasCompleted) {
+      markStudyActivityToday();
+    }
+    persistLocalState();
     syncProgressToServer();
     render();
     if (document.getElementById('progress-modal').open) {
@@ -1297,6 +1483,8 @@
         '</div>' +
       '</section>' +
 
+      renderLiveNoticeBanner() +
+
       '<section class="studio-results-strip" aria-label="Decade of Class Results">' +
         resultsHtml +
       '</section>' +
@@ -1587,14 +1775,96 @@
       );
     }).join('') + '</div>';
 
+    var streakInfo = LOGIC && typeof LOGIC.computeStudyStreak === 'function'
+      ? LOGIC.computeStudyStreak(state.studyDays)
+      : { currentStreak: 0, longestStreak: 0, activeLast7Days: 0, studiedToday: false, last7Dates: [] };
+    var recLesson = LOGIC && typeof LOGIC.getNextRecommendedLesson === 'function'
+      ? LOGIC.getNextRecommendedLesson(DATA.lessons, state.completedIds)
+      : null;
+    var dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    var dotsHtml = (streakInfo.last7Dates || []).map(function (entry) {
+      var parts = entry.date.split('-');
+      var wd = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))).getUTCDay();
+      var classes = 'streak-day' + (entry.active ? ' is-active' : '') + (entry.isToday ? ' is-today' : '');
+      return (
+        '<span class="' + classes + '" title="' + escapeHtml(entry.date + (entry.active ? ' · Studied' : ' · No activity')) + '">' +
+          '<span class="streak-day-dot" aria-hidden="true"></span>' +
+          '<span class="streak-day-lbl">' + dayLabels[wd] + '</span>' +
+        '</span>'
+      );
+    }).join('');
+
+    var nextStepHtml = '';
+    if (recLesson) {
+      var recMeta = recLesson.examInfo && recLesson.examInfo.totalMarks
+        ? recLesson.examInfo.totalMarks + ' A/L Marks Weight'
+        : ((recLesson.examInfo && recLesson.examInfo.mcqs ? recLesson.examInfo.mcqs + ' MCQs' : 'Core Unit'));
+      nextStepHtml = (
+        '<div class="dashboard-motivate-card dashboard-next-card">' +
+          '<div class="dashboard-motivate-kicker">Next Recommended Action</div>' +
+          '<h3 class="dashboard-next-title">' + escapeHtml(recLesson.code + ' · ' + recLesson.titleSi) + '</h3>' +
+          '<p class="dashboard-next-meta">' + escapeHtml(recLesson.titleEn + ' · ' + recMeta) + '</p>' +
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-jump-lesson="' + recLesson.id + '">Continue Unit →</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="graph-lab">Open Graph Lab</button>' +
+          '</div>' +
+        '</div>'
+      );
+    } else {
+      nextStepHtml = (
+        '<div class="dashboard-motivate-card dashboard-next-card">' +
+          '<div class="dashboard-motivate-kicker">All 12 Units Completed</div>' +
+          '<h3 class="dashboard-next-title">Keep Sharp with Timed Exams &amp; Graphs</h3>' +
+          '<p class="dashboard-next-meta">Practice 50-MCQ past papers, Sinhala flashcards, or tax shifts in Graph Lab.</p>' +
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-nav-section="self-exams">Start 50-MCQ Exam →</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="flashcards">Review Flashcards</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var motivationStripHtml = (
+      '<section class="dashboard-motivation-strip" aria-label="Study streak and recommended next step">' +
+        '<div class="dashboard-motivate-card dashboard-streak-card">' +
+          '<div class="dashboard-streak-head">' +
+            '<div>' +
+              '<div class="dashboard-motivate-kicker">Study Streak</div>' +
+              '<div class="dashboard-streak-value tabular">' +
+                '<strong>' + streakInfo.currentStreak + '</strong> ' + (streakInfo.currentStreak === 1 ? 'Day' : 'Days') +
+              '</div>' +
+            '</div>' +
+            '<div class="dashboard-streak-meta tabular">' +
+              '<span>Best: ' + streakInfo.longestStreak + 'd</span>' +
+              '<span aria-hidden="true">·</span>' +
+              '<span>' + streakInfo.activeLast7Days + '/7 this week</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="streak-week-row" aria-label="Last 7 days study activity">' + dotsHtml + '</div>' +
+          '<p class="dashboard-streak-hint">' +
+            (streakInfo.studiedToday
+              ? 'Great work — today\'s study session is recorded.'
+              : 'Complete a lesson, flashcard, or quiz today to grow your streak.') +
+          '</p>' +
+        '</div>' +
+        nextStepHtml +
+      '</section>'
+    );
+
     return (
+      renderLiveNoticeBanner() +
+      motivationStripHtml +
+
       '<section class="curriculum-section" aria-label="All 12 Economics Lessons">' +
         '<div class="section-header-bar">' +
           '<div>' +
             '<h2 class="section-heading">Curriculum Units (Lessons 01 – 12)</h2>' +
             '<p class="section-subheading">Select any unit to open its Reading Book, Lesson Paper, Short Note, MCQ Guide, and Self Exams.</p>' +
           '</div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Detailed View</button>' +
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-nav-section="study-planner">August 2027 Planner</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Detailed View</button>' +
+          '</div>' +
         '</div>' +
         '<div class="unit-grid">' + unitTilesHtml + '</div>' +
       '</section>' +
@@ -1886,10 +2156,20 @@
 
   function startMcqQuiz(mode, lessonId, drillModeType) {
     stopQuizTimer();
-    var resolvedMode = mode === 'lesson-drill' ? 'lesson-drill' : 'full-50';
+    var resolvedMode = mode === 'lesson-drill'
+      ? 'lesson-drill'
+      : (mode === 'missed-review' ? 'missed-review' : 'full-50');
     var targetLesson = lessonId ? Number(lessonId) : Number(mcqQuiz.selectedLessonId || 1);
     var drillType = drillModeType || mcqQuiz.drillModeType || 'timed';
-    var questions = LOGIC.buildQuizQuestions(MCQ_BANK, resolvedMode, targetLesson);
+    var questions;
+    if (resolvedMode === 'missed-review') {
+      var missedSet = {};
+      (state.missedQuestionIds || []).forEach(function (id) { missedSet[String(id)] = true; });
+      questions = MCQ_BANK.filter(function (q) { return missedSet[String(q.id)]; });
+      drillType = 'practice';
+    } else {
+      questions = LOGIC.buildQuizQuestions(MCQ_BANK, resolvedMode, targetLesson);
+    }
     if (!questions || questions.length === 0) {
       return;
     }
@@ -1934,13 +2214,17 @@
       ? DATA.lessons.find(function (l) { return l.id === mcqQuiz.selectedLessonId; })
       : null;
 
+    var attemptTitle = mcqQuiz.quizMode === 'full-50'
+      ? 'Full 50-MCQ Past Paper Simulation'
+      : (mcqQuiz.quizMode === 'missed-review'
+        ? 'Missed Questions Retry Session'
+        : (lessonObj ? lessonObj.code + ' Drill' : 'Lesson Drill'));
+
     var attemptSummary = {
       id: 'att-' + Date.now(),
       mode: mcqQuiz.quizMode,
       lessonId: mcqQuiz.quizMode === 'lesson-drill' ? mcqQuiz.selectedLessonId : null,
-      title: mcqQuiz.quizMode === 'full-50'
-        ? 'Full 50-MCQ Past Paper Simulation'
-        : (lessonObj ? lessonObj.code + ' Drill' : 'Lesson Drill'),
+      title: attemptTitle,
       score: score.correctCount,
       total: score.total,
       percentage: score.percentage,
@@ -1950,13 +2234,16 @@
       completedAt: new Date().toISOString()
     };
 
+    if (LOGIC && typeof LOGIC.updateMissedQuestions === 'function') {
+      state.missedQuestionIds = LOGIC.updateMissedQuestions(
+        state.missedQuestionIds,
+        mcqQuiz.questions,
+        mcqQuiz.answers
+      );
+    }
     state.mcqAttempts = LOGIC.recordMcqAttempt(state.mcqAttempts, attemptSummary, 10);
-    STORAGE.saveState({
-      completedIds: state.completedIds,
-      recent: state.recent,
-      theme: state.theme,
-      mcqAttempts: state.mcqAttempts
-    });
+    markStudyActivityToday();
+    persistLocalState();
     syncProgressToServer();
 
     render();
@@ -2022,6 +2309,86 @@
       }).join('') + '</div>';
     }
 
+    var missedIds = Array.isArray(state.missedQuestionIds) ? state.missedQuestionIds : [];
+    var missedCount = missedIds.length;
+    var weakUnits = LOGIC && typeof LOGIC.computeWeakUnitsFromAttempts === 'function'
+      ? LOGIC.computeWeakUnitsFromAttempts(attempts, missedIds, MCQ_BANK, DATA.lessons)
+      : [];
+
+    var scoreTrendHtml = '';
+    if (attempts.length >= 2) {
+      var chrono = attempts.slice(0, 8).reverse();
+      var chartW = 520;
+      var chartH = 160;
+      var cPadL = 36;
+      var cPadR = 16;
+      var cPadT = 18;
+      var cPadB = 28;
+      var plotW = chartW - cPadL - cPadR;
+      var plotH = chartH - cPadT - cPadB;
+      var stepX = chrono.length > 1 ? plotW / (chrono.length - 1) : 0;
+      var pts = chrono.map(function (a, idx) {
+        var pct = Math.max(0, Math.min(100, Number(a.percentage) || 0));
+        return {
+          x: Math.round((cPadL + idx * stepX) * 10) / 10,
+          y: Math.round((cPadT + plotH - (pct / 100) * plotH) * 10) / 10,
+          pct: pct,
+          label: '#' + (idx + 1)
+        };
+      });
+      var linePath = pts.map(function (p, i) { return (i === 0 ? 'M' : 'L') + p.x + ' ' + p.y; }).join(' ');
+      var areaPath = linePath + ' L' + pts[pts.length - 1].x + ' ' + (cPadT + plotH) + ' L' + pts[0].x + ' ' + (cPadT + plotH) + ' Z';
+      var aLineY = Math.round((cPadT + plotH - 0.75 * plotH) * 10) / 10;
+      var dotsSvg = pts.map(function (p) {
+        return '<circle cx="' + p.x + '" cy="' + p.y + '" r="4" class="score-trend-dot" /><text x="' + p.x + '" y="' + (p.y - 8) + '" class="score-trend-val" text-anchor="middle">' + p.pct + '%</text><text x="' + p.x + '" y="' + (cPadT + plotH + 16) + '" class="score-trend-axis" text-anchor="middle">' + p.label + '</text>';
+      }).join('');
+      scoreTrendHtml = (
+        '<div class="score-trend-wrap">' +
+          '<svg class="score-trend-svg" viewBox="0 0 ' + chartW + ' ' + chartH + '" role="img" aria-label="MCQ Score Trend Chart">' +
+            '<line x1="' + cPadL + '" y1="' + aLineY + '" x2="' + (chartW - cPadR) + '" y2="' + aLineY + '" class="score-trend-target" />' +
+            '<text x="' + (cPadL - 6) + '" y="' + (aLineY + 4) + '" class="score-trend-axis" text-anchor="end">75%</text>' +
+            '<line x1="' + cPadL + '" y1="' + (cPadT + plotH) + '" x2="' + (chartW - cPadR) + '" y2="' + (cPadT + plotH) + '" class="score-trend-base" />' +
+            '<path d="' + areaPath + '" class="score-trend-area" />' +
+            '<path d="' + linePath + '" class="score-trend-line" />' +
+            dotsSvg +
+          '</svg>' +
+        '</div>'
+      );
+    }
+
+    var weakUnitsHtml = weakUnits.length > 0
+      ? '<div class="weak-units-list">' + weakUnits.map(function (u) {
+          var metaText = u.missedCount > 0
+            ? u.missedCount + (u.missedCount === 1 ? ' missed question' : ' missed questions')
+            : (u.latestPct !== null ? 'Latest drill: ' + u.latestPct + '%' : 'Needs review');
+          return (
+            '<div class="weak-unit-row">' +
+              '<div>' +
+                '<div class="list-row-title">' + escapeHtml(u.code + ' · ' + u.titleSi) + '</div>' +
+                '<div class="list-row-meta">' + escapeHtml(metaText) + '</div>' +
+              '</div>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + u.lessonId + '">Drill Unit →</button>' +
+            '</div>'
+          );
+        }).join('') + '</div>'
+      : '<p class="weak-units-empty">No weak units flagged yet. Complete a timed paper or unit drill to pinpoint units needing revision.</p>';
+
+    var masteryCardHtml = (
+      '<div class="card mastery-overview-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Weak-Area Mastery &amp; Score Trend</h3>' +
+            '<p class="card-subtitle">Track score progress across attempts and re-drill questions you missed.</p>' +
+          '</div>' +
+          (missedCount > 0
+            ? '<button type="button" class="btn btn-primary btn-sm" data-quiz-start="missed-review">Retry Missed (' + missedCount + ') →</button>'
+            : '<span class="meta-tag">0 Missed</span>') +
+        '</div>' +
+        scoreTrendHtml +
+        weakUnitsHtml +
+      '</div>'
+    );
+
     return (
       resumeBannerHtml +
       '<div class="quiz-launcher-grid">' +
@@ -2067,6 +2434,8 @@
           '</div>' +
         '</article>' +
       '</div>' +
+
+      masteryCardHtml +
 
       '<div class="card">' +
         '<div class="card-header">' +
@@ -2177,7 +2546,7 @@
     return (
       '<div class="quiz-runner-topbar card">' +
         '<div class="quiz-runner-title-wrap">' +
-          '<div class="quiz-runner-kicker">' + escapeHtml(mcqQuiz.quizMode === 'full-50' ? 'G.C.E. A/L Economics · 50-MCQ Timed Paper' : lessonCode + ' · Unit Practice') + '</div>' +
+          '<div class="quiz-runner-kicker">' + escapeHtml(mcqQuiz.quizMode === 'full-50' ? 'G.C.E. A/L Economics · 50-MCQ Timed Paper' : (mcqQuiz.quizMode === 'missed-review' ? 'Missed Questions Retry · Instant Review' : lessonCode + ' · Unit Practice')) + '</div>' +
           '<div class="quiz-runner-progress tabular">Question ' + (mcqQuiz.currentIndex + 1) + ' of ' + questions.length + ' · ' + answeredCount + ' Answered</div>' +
         '</div>' +
         '<div class="quiz-runner-controls">' +
@@ -2350,6 +2719,7 @@
           '</div>' +
           '<div class="quiz-results-actions">' +
             '<button type="button" class="btn btn-primary btn-sm" data-quiz-start="' + escapeHtml(mcqQuiz.quizMode) + '">Retake Paper →</button>' +
+            ((state.missedQuestionIds && state.missedQuestionIds.length > 0) ? '<button type="button" class="btn btn-secondary btn-sm" data-quiz-start="missed-review">Retry Missed (' + state.missedQuestionIds.length + ')</button>' : '') +
             (weakestLesson ? '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + weakestLesson.lessonId + '">Practice Weakest Unit</button>' : '') +
             '<button type="button" class="btn btn-ghost btn-sm" data-quiz-back-launcher="1">Exam Hub</button>' +
           '</div>' +
@@ -2546,7 +2916,10 @@
       '2027': 'tone-amber',
       '7teen': 'tone-teal'
     };
-    var cardsHtml = details.batches.map(function (batch) {
+    var activeBatches = LOGIC && typeof LOGIC.applyTimetableOverrides === 'function'
+      ? LOGIC.applyTimetableOverrides(TIMETABLE_BASELINE, timetableState.overrides)
+      : details.batches;
+    var cardsHtml = activeBatches.map(function (batch) {
       var batchTone = batchTones[batch.id] || 'tone-indigo';
       var sectionsHtml = batch.sections.map(function (sec) {
         var itemsHtml = sec.items.map(function (line) {
@@ -2560,6 +2933,13 @@
           '</div>'
         );
       }).join('');
+
+      var validZoom = LOGIC && typeof LOGIC.validateHttpsUrl === 'function'
+        ? LOGIC.validateHttpsUrl(batch.zoomUrl)
+        : false;
+      var zoomBtnHtml = (validZoom && typeof validZoom === 'string')
+        ? '<a href="' + escapeHtml(validZoom) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm timetable-zoom-btn">Join Zoom Class ↗</a>'
+        : '';
 
       return (
         '<article class="timetable-card ' + batchTone + '">' +
@@ -2578,7 +2958,10 @@
           '</div>' +
           '<div class="timetable-body">' + sectionsHtml + '</div>' +
           '<div class="timetable-card-footer">' +
-            '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm btn-full">WhatsApp 070 644 4353 ↗</a>' +
+            '<div class="timetable-footer-actions">' +
+              zoomBtnHtml +
+              '<a href="https://wa.me/94706444353" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm btn-full">WhatsApp 070 644 4353 ↗</a>' +
+            '</div>' +
           '</div>' +
         '</article>'
       );
@@ -2982,6 +3365,20 @@
         if (data.libraryOverrides) {
           applyLibraryOverridesToData(data.libraryOverrides);
         }
+        if (data.siteSettings && LOGIC && typeof LOGIC.sanitizeSiteSettings === 'function') {
+          siteSettingsState.settings = LOGIC.sanitizeSiteSettings(data.siteSettings);
+        }
+        if (data.timetableOverrides && LOGIC && typeof LOGIC.sanitizeTimetableOverrides === 'function') {
+          timetableState.overrides = LOGIC.sanitizeTimetableOverrides(data.timetableOverrides);
+        }
+        if (recordingSession.availableMonths.length > 0) {
+          if (recordingSession.availableMonths.indexOf(adminToolsState.analyticsMonth) === -1) {
+            adminToolsState.analyticsMonth = recordingSession.availableMonths[0];
+          }
+          if (recordingSession.availableMonths.indexOf(adminToolsState.bulkMonth) === -1) {
+            adminToolsState.bulkMonth = recordingSession.availableMonths[0];
+          }
+        }
         if (recordingSession.token && recordingSession.token !== '__cookie__') {
           persistRecordingSession(recordingSession.staySignedIn);
         }
@@ -3332,11 +3729,15 @@
       var activeRec = recordings.find(function (r) { return r.id === recordingSession.activeRecordingId && r.unlocked; });
       if (activeRec) {
         var embedInfo = LOGIC.toVideoEmbedInfo(activeRec.videoUrl);
+        var seekSec = Number(recordingSession.activeStartSec) || 0;
+        var activeEmbedUrl = embedInfo.kind === 'iframe' && embedInfo.embedUrl
+          ? LOGIC.buildTimestampedVideoUrl(embedInfo.embedUrl, seekSec)
+          : embedInfo.embedUrl;
         var mediaStage = '';
         if (embedInfo.kind === 'iframe') {
-          mediaStage = '<div class="recording-video-frame"><iframe src="' + escapeHtml(embedInfo.embedUrl) + '" title="' + escapeHtml(activeRec.title) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>';
+          mediaStage = '<div class="recording-video-frame"><iframe id="recording-active-iframe" src="' + escapeHtml(activeEmbedUrl) + '" title="' + escapeHtml(activeRec.title) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>';
         } else if (embedInfo.kind === 'video') {
-          mediaStage = '<div class="recording-video-frame"><video controls preload="metadata" src="' + escapeHtml(embedInfo.embedUrl) + '"></video></div>';
+          mediaStage = '<div class="recording-video-frame"><video id="recording-active-video" controls preload="metadata" src="' + escapeHtml(embedInfo.embedUrl) + '"></video></div>';
         } else {
           var lessonBtn = activeRec.relatedLessonId
             ? '<button type="button" class="btn btn-primary btn-sm" data-jump-lesson="' + activeRec.relatedLessonId + '">Open Lesson ' + escapeHtml(activeRec.relatedLessonId) + ' Study Materials →</button>'
@@ -3361,6 +3762,43 @@
           );
         }
 
+        var recBookmarks = (state.recordingBookmarks && Array.isArray(state.recordingBookmarks[activeRec.id]))
+          ? state.recordingBookmarks[activeRec.id]
+          : [];
+        var bmListHtml = recBookmarks.length > 0
+          ? '<div class="rec-bm-list">' + recBookmarks.map(function (bm) {
+              return (
+                '<div class="rec-bm-item">' +
+                  '<button type="button" class="rec-bm-jump" data-bm-jump="' + bm.seconds + '" data-bm-rec="' + escapeHtml(activeRec.id) + '" title="Jump to ' + escapeHtml(LOGIC.formatTimestampLabel(bm.seconds)) + '">' +
+                    '<span class="rec-bm-time tabular">' + escapeHtml(LOGIC.formatTimestampLabel(bm.seconds)) + '</span>' +
+                    '<span class="rec-bm-label">' + escapeHtml(bm.label) + '</span>' +
+                  '</button>' +
+                  '<button type="button" class="rec-bm-del" aria-label="Remove bookmark" data-bm-delete="' + escapeHtml(bm.id) + '" data-bm-rec="' + escapeHtml(activeRec.id) + '">×</button>' +
+                '</div>'
+              );
+            }).join('') + '</div>'
+          : '<p class="rec-bm-empty">No timestamp bookmarks saved yet. Mark key moments like formulas, graphs, or past paper solutions below.</p>';
+
+        var canAutoCapture = embedInfo.kind === 'video';
+        var bookmarksPanelHtml = (
+          '<div class="rec-bookmarks-panel">' +
+            '<div class="rec-bookmarks-head">' +
+              '<h4 class="rec-bookmarks-title">Timestamp Bookmarks <span class="tabular">(' + recBookmarks.length + ')</span></h4>' +
+              (embedInfo.kind === 'iframe' && !/youtube\.com\/embed\//i.test(embedInfo.embedUrl || '')
+                ? '<span class="rec-bookmarks-hint">Saved locally as study timestamps</span>'
+                : '<span class="rec-bookmarks-hint">Click any timestamp to jump straight to that moment</span>') +
+            '</div>' +
+            bmListHtml +
+            '<form id="rec-bookmark-form" class="rec-bm-form" data-bm-rec-id="' + escapeHtml(activeRec.id) + '">' +
+              '<input id="rec-bm-time" name="timestamp" type="text" class="form-input rec-bm-time-input tabular" placeholder="MM:SS" inputmode="text" aria-label="Timestamp (MM:SS or H:MM:SS)" required />' +
+              '<input id="rec-bm-label" name="label" type="text" class="form-input rec-bm-label-input" placeholder="Topic label (e.g. Tax burden graph)" maxlength="80" aria-label="Bookmark label" required />' +
+              (canAutoCapture ? '<button type="button" class="btn btn-secondary btn-sm" data-bm-capture="1">Use Current Time</button>' : '') +
+              '<button type="submit" class="btn btn-primary btn-sm">+ Add Bookmark</button>' +
+            '</form>' +
+            (recordingSession.bookmarkError ? '<p class="rec-bm-error" role="alert">' + escapeHtml(recordingSession.bookmarkError) + '</p>' : '') +
+          '</div>'
+        );
+
         playerHtml = (
           '<section id="recording-player-stage" class="card recording-player-card" aria-label="Active Class Recording Player">' +
             '<div class="card-header">' +
@@ -3374,6 +3812,7 @@
               '</div>' +
             '</div>' +
             mediaStage +
+            bookmarksPanelHtml +
           '</section>'
         );
       }
@@ -3404,7 +3843,27 @@
       return '<button type="button" role="tab" aria-selected="' + active + '" class="filter-tab ' + (active ? 'is-active' : '') + '" data-rec-batch="' + escapeHtml(tab.id) + '">' + escapeHtml(tab.label) + '</button>';
     }).join('') + '</div>';
 
-    var groupedMonths = LOGIC.groupRecordingsByMonth(recordings, recordingSession.selectedMonth, recordingSession.selectedBatch);
+    var lessonFilterOptions = '<option value="all"' + (recordingSession.selectedLessonId === 'all' ? ' selected' : '') + '>All Units (01 – 12)</option>' +
+      (DATA && Array.isArray(DATA.lessons) ? DATA.lessons.map(function (l) {
+        var isSel = String(recordingSession.selectedLessonId) === String(l.id);
+        return '<option value="' + l.id + '"' + (isSel ? ' selected' : '') + '>' + escapeHtml('Unit ' + l.code + ' · ' + l.titleSi) + '</option>';
+      }).join('') : '');
+
+    var hasActiveRecFilter = recordingSession.selectedMonth !== 'all'
+      || recordingSession.selectedBatch !== 'all'
+      || recordingSession.selectedLessonId !== 'all'
+      || Boolean((recordingSession.searchQuery || '').trim());
+
+    var filteredRecList = LOGIC && typeof LOGIC.filterRecordings === 'function'
+      ? LOGIC.filterRecordings(recordings, {
+          month: recordingSession.selectedMonth,
+          batch: recordingSession.selectedBatch,
+          lessonId: recordingSession.selectedLessonId,
+          query: recordingSession.searchQuery
+        })
+      : recordings;
+
+    var groupedMonths = LOGIC.groupRecordingsByMonth(filteredRecList, recordingSession.selectedMonth, recordingSession.selectedBatch);
     var batchToneMap = { 'all': 'tone-emerald', '2028': 'tone-blue', '2027': 'tone-amber', '7teen': 'tone-teal' };
 
     var groupsHtml = '';
@@ -3412,7 +3871,8 @@
       groupsHtml = (
         '<div class="card"><div class="empty-state">' +
           '<h3 class="empty-state-title">No recordings match this filter</h3>' +
-          '<p class="empty-state-copy">Switch back to All Months or All Batches to view the full archive.</p>' +
+          '<p class="empty-state-copy">Try clearing your search query or switching back to All Units, All Months, and All Batches.</p>' +
+          (hasActiveRecFilter ? '<button type="button" class="btn btn-secondary btn-sm" data-rec-clear-filters="1">Clear Filters</button>' : '') +
         '</div></div>'
       );
     } else {
@@ -3480,22 +3940,133 @@
         );
       }).join('');
 
-      var studentRows = recordingSession.students.length === 0
-        ? '<p class="list-row-meta">No students added yet. Create a student phone + password login above.</p>'
-        : '<div class="row-list">' + recordingSession.students.map(function (stu) {
+      var analyticsMonth = monthChoices.indexOf(adminToolsState.analyticsMonth) !== -1
+        ? adminToolsState.analyticsMonth
+        : monthChoices[0];
+      adminToolsState.analyticsMonth = analyticsMonth;
+      var bulkMonth = monthChoices.indexOf(adminToolsState.bulkMonth) !== -1
+        ? adminToolsState.bulkMonth
+        : monthChoices[0];
+      adminToolsState.bulkMonth = bulkMonth;
+
+      var analytics = LOGIC.computeAdminAnalytics(recordingSession.students, slipState.adminSlips, analyticsMonth);
+      var filteredStudents = LOGIC.filterAdminStudents(recordingSession.students, {
+        query: adminToolsState.studentQuery,
+        batch: adminToolsState.batchFilter,
+        paidMonth: analyticsMonth,
+        paidStatus: adminToolsState.paidStatusFilter
+      });
+      var selectedSet = {};
+      adminToolsState.selectedPhones.forEach(function (p) { selectedSet[p] = true; });
+      var visiblePhones = filteredStudents.map(function (s) { return s.phone; });
+      var allVisibleSelected = visiblePhones.length > 0 && visiblePhones.every(function (p) { return Boolean(selectedSet[p]); });
+      var selectedVisibleCount = visiblePhones.filter(function (p) { return Boolean(selectedSet[p]); }).length;
+      var analyticsMonthLabel = LOGIC.formatMonthLabel(analyticsMonth);
+
+      var analyticsMonthOptions = monthChoices.map(function (m) {
+        return '<option value="' + escapeHtml(m) + '"' + (analyticsMonth === m ? ' selected' : '') + '>' + escapeHtml(LOGIC.formatMonthLabel(m)) + '</option>';
+      }).join('');
+      var bulkMonthOptions = monthChoices.map(function (m) {
+        return '<option value="' + escapeHtml(m) + '"' + (bulkMonth === m ? ' selected' : '') + '>' + escapeHtml(LOGIC.formatMonthLabel(m)) + '</option>';
+      }).join('');
+
+      var adminAnalyticsHtml = (
+        '<div class="card admin-analytics-card">' +
+          '<div class="card-header">' +
+            '<div>' +
+              '<h4 class="card-title">Monthly Student &amp; Payment Analytics</h4>' +
+              '<p class="card-subtitle">Live overview of registrations, paid access, pending bank slips, and approved revenue.</p>' +
+            '</div>' +
+            '<div class="admin-analytics-month-wrap">' +
+              '<label for="adm-analytics-month" class="sr-only">Analytics Month</label>' +
+              '<select id="adm-analytics-month" class="form-select admin-compact-select" data-admin-analytics-month="1">' + analyticsMonthOptions + '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="admin-analytics-grid">' +
+            '<div class="admin-kpi-box">' +
+              '<span class="admin-kpi-label">Registered Students</span>' +
+              '<strong class="admin-kpi-value tabular">' + analytics.totalStudents + '</strong>' +
+              '<span class="admin-kpi-meta">2028: ' + analytics.batchCounts['2028'] + ' · 2027: ' + analytics.batchCounts['2027'] + ' · 7teen: ' + analytics.batchCounts['7teen'] + '</span>' +
+            '</div>' +
+            '<div class="admin-kpi-box is-emerald">' +
+              '<span class="admin-kpi-label">Paid (' + escapeHtml(analyticsMonthLabel) + ')</span>' +
+              '<strong class="admin-kpi-value tabular">' + analytics.paidCount + '</strong>' +
+              '<span class="admin-kpi-meta">' + (analytics.totalStudents > 0 ? Math.round((analytics.paidCount / analytics.totalStudents) * 100) : 0) + '% unlocked</span>' +
+            '</div>' +
+            '<div class="admin-kpi-box is-amber">' +
+              '<span class="admin-kpi-label">Unpaid (' + escapeHtml(analyticsMonthLabel) + ')</span>' +
+              '<strong class="admin-kpi-value tabular">' + analytics.unpaidCount + '</strong>' +
+              '<span class="admin-kpi-meta">' + analytics.slipCounts.pending + ' pending slips</span>' +
+            '</div>' +
+            '<div class="admin-kpi-box is-blue">' +
+              '<span class="admin-kpi-label">Approved Revenue</span>' +
+              '<strong class="admin-kpi-value tabular">Rs. ' + analytics.monthApprovedRevenue.toLocaleString('en-US') + '</strong>' +
+              '<span class="admin-kpi-meta">All-time slips: Rs. ' + analytics.approvedRevenue.toLocaleString('en-US') + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+
+      var adminBulkStatusHtml = '';
+      if (adminToolsState.error) {
+        adminBulkStatusHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(adminToolsState.error) + '</div>';
+      } else if (adminToolsState.msg) {
+        adminBulkStatusHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(adminToolsState.msg) + '</div>';
+      }
+
+      var studentFilterBarHtml = (
+        '<div class="admin-student-filters">' +
+          '<input type="search" id="adm-stu-filter-q" class="form-input admin-filter-search" data-admin-stu-search="1" placeholder="Filter by name or phone..." value="' + escapeHtml(adminToolsState.studentQuery) + '" aria-label="Filter students by name or phone" />' +
+          '<select id="adm-stu-filter-batch" class="form-select admin-compact-select" data-admin-stu-batch="1" aria-label="Filter students by batch">' +
+            '<option value="all"' + (adminToolsState.batchFilter === 'all' ? ' selected' : '') + '>All Batches</option>' +
+            '<option value="2028"' + (adminToolsState.batchFilter === '2028' ? ' selected' : '') + '>2028</option>' +
+            '<option value="2027"' + (adminToolsState.batchFilter === '2027' ? ' selected' : '') + '>2027</option>' +
+            '<option value="7teen"' + (adminToolsState.batchFilter === '7teen' ? ' selected' : '') + '>7teen</option>' +
+          '</select>' +
+          '<select id="adm-stu-filter-paid" class="form-select admin-compact-select" data-admin-stu-paid="1" aria-label="Filter students by payment status">' +
+            '<option value="all"' + (adminToolsState.paidStatusFilter === 'all' ? ' selected' : '') + '>All Status</option>' +
+            '<option value="paid"' + (adminToolsState.paidStatusFilter === 'paid' ? ' selected' : '') + '>Paid (' + escapeHtml(analyticsMonth) + ')</option>' +
+            '<option value="unpaid"' + (adminToolsState.paidStatusFilter === 'unpaid' ? ' selected' : '') + '>Unpaid (' + escapeHtml(analyticsMonth) + ')</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="admin-bulk-bar">' +
+          '<label class="admin-bulk-select-all">' +
+            '<input type="checkbox" data-admin-select-all="1"' + (allVisibleSelected ? ' checked' : '') + ' />' +
+            '<span>Select all (' + filteredStudents.length + ')' + (selectedVisibleCount > 0 ? ' · ' + selectedVisibleCount + ' selected' : '') + '</span>' +
+          '</label>' +
+          '<div class="admin-bulk-actions">' +
+            '<select id="adm-bulk-month" class="form-select admin-compact-select" data-admin-bulk-month="1" aria-label="Month for bulk action">' + bulkMonthOptions + '</select>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-admin-bulk-action="unlock_month"' + (adminToolsState.bulkBusy || adminToolsState.selectedPhones.length === 0 ? ' disabled' : '') + '>Bulk Unlock</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-admin-bulk-action="remove_month"' + (adminToolsState.bulkBusy || adminToolsState.selectedPhones.length === 0 ? ' disabled' : '') + '>Bulk Remove</button>' +
+          '</div>' +
+        '</div>' +
+        adminBulkStatusHtml
+      );
+
+      var studentRows = filteredStudents.length === 0
+        ? '<p class="list-row-meta">' + (recordingSession.students.length === 0 ? 'No students added yet. Create a student phone + password login above.' : 'No students match the current filter.') + '</p>'
+        : '<div class="row-list">' + filteredStudents.map(function (stu) {
+            var isPaidForMonth = Array.isArray(stu.paidMonths) && stu.paidMonths.indexOf(analyticsMonth) !== -1;
             var monthsText = stu.paidMonths && stu.paidMonths.length > 0
               ? stu.paidMonths.map(LOGIC.formatMonthLabel).join(', ')
               : 'No paid months yet';
             var activeResetNote = stu.hasActiveResetCode ? ' · <span class="status-text is-amber">Reset Code Active</span>' : '';
+            var isChecked = Boolean(selectedSet[stu.phone]);
+            var waUrl = !isPaidForMonth ? LOGIC.buildWhatsAppReminderUrl(stu.phone, stu.name, analyticsMonthLabel) : '';
+            var waBtn = waUrl
+              ? '<a href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm admin-wa-btn">WhatsApp</a>'
+              : '';
             return (
-              '<div class="list-row">' +
+              '<div class="list-row admin-stu-row">' +
                 '<div class="list-row-left">' +
+                  '<input type="checkbox" class="admin-stu-checkbox" data-admin-stu-select="' + escapeHtml(stu.phone) + '" aria-label="Select ' + escapeHtml(stu.name) + '"' + (isChecked ? ' checked' : '') + ' />' +
                   '<div>' +
                     '<div class="list-row-title">' + escapeHtml(stu.name) + ' · <span class="tabular">' + escapeHtml(stu.phone) + '</span></div>' +
-                    '<div class="list-row-meta">Batch ' + escapeHtml(stu.batch) + ' · ' + escapeHtml(monthsText) + activeResetNote + '</div>' +
+                    '<div class="list-row-meta">Batch ' + escapeHtml(stu.batch) + ' · <span class="status-text ' + (isPaidForMonth ? 'is-emerald' : 'is-amber') + '">' + (isPaidForMonth ? 'Paid ' : 'Unpaid ') + escapeHtml(analyticsMonth) + '</span> · ' + escapeHtml(monthsText) + activeResetNote + '</div>' +
                   '</div>' +
                 '</div>' +
                 '<div class="list-row-actions">' +
+                  waBtn +
                   '<button type="button" class="btn btn-secondary btn-sm" data-admin-reset-code="' + escapeHtml(stu.phone) + '">Reset Code</button>' +
                   '<button type="button" class="btn btn-secondary btn-sm" data-admin-fill-student="' + escapeHtml(stu.phone) + '">Edit</button>' +
                 '</div>' +
@@ -3564,6 +4135,7 @@
               '</button>' +
             '</div>' +
           '</div>' +
+          adminAnalyticsHtml +
           '<div class="admin-split-grid">' +
             '<div class="card">' +
               '<div class="card-header"><div><h4 class="card-title">Student Paid Month Access</h4><p class="card-subtitle">Create or update a student phone login, issue password reset codes, and assign paid months.</p></div></div>' +
@@ -3598,7 +4170,7 @@
                 '</div>' +
                 '<button type="submit" class="btn btn-primary btn-sm">Save Student Access</button>' +
               '</form>' +
-              '<div class="admin-students-list">' + studentRows + '</div>' +
+              '<div class="admin-students-list">' + studentFilterBarHtml + studentRows + '</div>' +
             '</div>' +
 
             '<div class="card">' +
@@ -3650,6 +4222,8 @@
             '</div>' +
           '</div>' +
           renderAdminSlipsPanel() +
+          renderAdminSiteSettingsPanel() +
+          renderAdminTimetablePanel() +
           renderAdminLibraryEditorPanel() +
           renderAdminAdsPanel() +
           teacherSecurityHtml +
@@ -3677,6 +4251,18 @@
       '<div class="recording-filter-bar">' +
         monthTabsHtml +
         batchTabsHtml +
+      '</div>' +
+      '<div class="rec-search-toolbar">' +
+        '<div class="rec-search-input-wrap">' +
+          '<label for="rec-search-input" class="sr-only">Search recordings by topic, title, or month</label>' +
+          '<svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>' +
+          '<input id="rec-search-input" type="search" class="form-input rec-search-input" placeholder="Search recordings by topic, title, or date..." value="' + escapeHtml(recordingSession.searchQuery || '') + '" data-rec-search="1" autocomplete="off" />' +
+        '</div>' +
+        '<div class="rec-search-controls">' +
+          '<label for="rec-lesson-select" class="sr-only">Filter recordings by lesson unit</label>' +
+          '<select id="rec-lesson-select" class="form-select rec-lesson-select" data-rec-lesson="1">' + lessonFilterOptions + '</select>' +
+          (hasActiveRecFilter ? '<button type="button" class="btn btn-secondary btn-sm" data-rec-clear-filters="1">Clear Filters</button>' : '') +
+        '</div>' +
       '</div>' +
       '<div class="month-groups-stack">' + groupsHtml + '</div>' +
       adminPanelHtml +
@@ -3750,6 +4336,28 @@
       mySlipsHtml = '<div class="slip-history-wrap"><h5 class="form-label">My Submitted Slips</h5><div class="row-list">' + rows + '</div></div>';
     }
 
+    var bd = siteSettingsState.settings && siteSettingsState.settings.bankDetails;
+    var bankBoxHtml = '';
+    if (bd && (bd.bankName || bd.accountNumber || bd.accountName || bd.feeNote)) {
+      bankBoxHtml = (
+        '<div class="bank-details-box" aria-label="Bank Deposit Details">' +
+          '<div class="bank-details-head">' +
+            '<strong>Bank Deposit Details</strong>' +
+            (bd.feeNote ? '<span class="bank-fee-tag">' + escapeHtml(bd.feeNote) + '</span>' : '') +
+          '</div>' +
+          '<div class="bank-details-grid">' +
+            (bd.bankName ? '<div><span>Bank</span><strong>' + escapeHtml(bd.bankName) + '</strong></div>' : '') +
+            (bd.branch ? '<div><span>Branch</span><strong>' + escapeHtml(bd.branch) + '</strong></div>' : '') +
+            (bd.accountName ? '<div><span>Account Name</span><strong>' + escapeHtml(bd.accountName) + '</strong></div>' : '') +
+            (bd.accountNumber
+              ? '<div class="bank-acc-row"><div><span>Account No</span><strong class="tabular">' + escapeHtml(bd.accountNumber) + '</strong></div><button type="button" class="btn btn-secondary btn-sm" data-copy-bank-acc="' + escapeHtml(bd.accountNumber) + '">' + (siteSettingsState.copiedBank ? 'Copied!' : 'Copy') + '</button></div>'
+              : '') +
+          '</div>' +
+          (bd.instructions ? '<p class="bank-details-note">' + escapeHtml(bd.instructions) + '</p>' : '') +
+        '</div>'
+      );
+    }
+
     return (
       '<section class="card slip-submit-card" aria-label="Submit Monthly Bank Payment Slip">' +
         '<div class="card-header">' +
@@ -3758,6 +4366,7 @@
             '<p class="card-subtitle">Upload your bank transfer slip photo to unlock paid month recordings after teacher verification.</p>' +
           '</div>' +
         '</div>' +
+        bankBoxHtml +
         statusMsgHtml +
         '<form id="student-slip-form" class="recording-form" novalidate>' +
           '<div class="form-row-3">' +
@@ -4084,6 +4693,697 @@
     );
   }
 
+  function renderAdminSiteSettingsPanel() {
+    var cfg = siteSettingsState.settings || LOGIC.sanitizeSiteSettings(null);
+    var n = cfg.notice || {};
+    var b = cfg.bankDetails || {};
+    var msgHtml = '';
+    if (siteSettingsState.error) {
+      msgHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(siteSettingsState.error) + '</div>';
+    } else if (siteSettingsState.msg) {
+      msgHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(siteSettingsState.msg) + '</div>';
+    }
+
+    return (
+      '<div class="card admin-site-settings-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h4 class="card-title">Live Class Notice &amp; Bank Deposit Details</h4>' +
+            '<p class="card-subtitle">Publish announcements on Home &amp; Dashboard and keep bank transfer details updated for student payment slips.</p>' +
+          '</div>' +
+          '<span class="status-text ' + (n.enabled ? 'is-emerald' : 'is-amber') + '">' + (n.enabled ? 'Notice Live' : 'Notice Hidden') + '</span>' +
+        '</div>' +
+        msgHtml +
+        '<form id="admin-site-settings-form" class="recording-form" novalidate>' +
+          '<div class="admin-settings-subhead">Live Class Notice Banner</div>' +
+          '<label class="month-checkbox-chip adm-ad-master">' +
+            '<input type="checkbox" name="noticeEnabled" value="1"' + (n.enabled ? ' checked' : '') + ' />' +
+            '<span><strong>Show Live Class Notice on Home &amp; Dashboard</strong></span>' +
+          '</label>' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="adm-notice-title" class="form-label">Notice Title</label>' +
+              '<input id="adm-notice-title" name="noticeTitle" type="text" maxlength="100" class="form-input" placeholder="e.g. 2027 Theory Extra Class Tonight" value="' + escapeHtml(n.title || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-notice-tone" class="form-label">Banner Tone</label>' +
+              '<select id="adm-notice-tone" name="noticeTone" class="form-select">' +
+                '<option value="info"' + (n.tone === 'info' ? ' selected' : '') + '>Blue (Announcement)</option>' +
+                '<option value="success"' + (n.tone === 'success' ? ' selected' : '') + '>Emerald (Class Live)</option>' +
+                '<option value="warning"' + (n.tone === 'warning' ? ' selected' : '') + '>Amber (Important Reminder)</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="adm-notice-msg" class="form-label">Notice Message (optional)</label>' +
+            '<input id="adm-notice-msg" name="noticeMessage" type="text" maxlength="320" class="form-input" placeholder="e.g. Saturday 7:00 PM — Elasticity Revision on Zoom" value="' + escapeHtml(n.message || '') + '" />' +
+          '</div>' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="adm-notice-action-label" class="form-label">Button Label (optional)</label>' +
+              '<input id="adm-notice-action-label" name="noticeActionLabel" type="text" maxlength="40" class="form-input" placeholder="e.g. Open Timetable" value="' + escapeHtml(n.actionLabel || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-notice-action-url" class="form-label">Button Link (HTTPS only, optional)</label>' +
+              '<input id="adm-notice-action-url" name="noticeActionUrl" type="url" maxlength="500" class="form-input" placeholder="https://..." value="' + escapeHtml(n.actionUrl || '') + '" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="admin-settings-subhead">Student Bank Deposit Details</div>' +
+          '<div class="form-row-3">' +
+            '<div class="form-field">' +
+              '<label for="adm-bank-name" class="form-label">Bank Name</label>' +
+              '<input id="adm-bank-name" name="bankName" type="text" maxlength="80" class="form-input" placeholder="e.g. Bank of Ceylon" value="' + escapeHtml(b.bankName || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-bank-branch" class="form-label">Branch</label>' +
+              '<input id="adm-bank-branch" name="bankBranch" type="text" maxlength="80" class="form-input" placeholder="e.g. Kandy" value="' + escapeHtml(b.branch || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-bank-fee" class="form-label">Monthly Fee Note</label>' +
+              '<input id="adm-bank-fee" name="bankFeeNote" type="text" maxlength="120" class="form-input" placeholder="e.g. Rs. 3,000 / month" value="' + escapeHtml(b.feeNote || '') + '" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="adm-bank-acc-name" class="form-label">Account Holder Name</label>' +
+              '<input id="adm-bank-acc-name" name="bankAccountName" type="text" maxlength="100" class="form-input" placeholder="e.g. Yosantha Rajaguru" value="' + escapeHtml(b.accountName || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-bank-acc-num" class="form-label">Account Number</label>' +
+              '<input id="adm-bank-acc-num" name="bankAccountNumber" type="text" maxlength="40" class="form-input tabular" placeholder="e.g. 0012345678" value="' + escapeHtml(b.accountNumber || '') + '" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="adm-bank-inst" class="form-label">Transfer Instructions (optional)</label>' +
+            '<input id="adm-bank-inst" name="bankInstructions" type="text" maxlength="320" class="form-input" placeholder="e.g. Write your registered phone number as the bank reference." value="' + escapeHtml(b.instructions || '') + '" />' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<button type="submit" class="btn btn-primary btn-sm"' + (siteSettingsState.saving ? ' disabled' : '') + '>' + (siteSettingsState.saving ? 'Saving...' : 'Save Notice &amp; Bank Details') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
+    );
+  }
+
+  function renderAdminTimetablePanel() {
+    var effectiveBatches = LOGIC && typeof LOGIC.applyTimetableOverrides === 'function'
+      ? LOGIC.applyTimetableOverrides(TIMETABLE_BASELINE, timetableState.overrides)
+      : TIMETABLE_BASELINE;
+    var selectedId = timetableState.selectedBatchId || '2028';
+    var batch = effectiveBatches.find(function (b) { return b.id === selectedId; }) || effectiveBatches[0];
+    if (!batch) return '';
+
+    var firstSec = (batch.sections && batch.sections[0]) || { title: 'Class Schedule', items: [] };
+    var scheduleLines = (batch.sections || []).map(function (s) {
+      return (s.items || []).join('\n');
+    }).filter(Boolean).join('\n');
+
+    var msgHtml = '';
+    if (timetableState.error) {
+      msgHtml = '<div class="rec-alert is-error" role="alert">' + escapeHtml(timetableState.error) + '</div>';
+    } else if (timetableState.msg) {
+      msgHtml = '<div class="rec-alert is-success" role="status">' + escapeHtml(timetableState.msg) + '</div>';
+    }
+
+    var batchOptionsHtml = effectiveBatches.map(function (b) {
+      return '<option value="' + escapeHtml(b.id) + '"' + (b.id === selectedId ? ' selected' : '') + '>' + escapeHtml(b.id.toUpperCase() + ' — ' + b.batchTitle) + '</option>';
+    }).join('');
+
+    return (
+      '<div class="card admin-timetable-card">' +
+        '<div class="card-header">' +
+          '<div>' +
+            '<h3 class="card-title">Class Timetable &amp; Zoom Links</h3>' +
+            '<p class="card-subtitle">Update live class times and optional HTTPS Zoom meeting links shown on the public Class Details page.</p>' +
+          '</div>' +
+        '</div>' +
+        msgHtml +
+        '<form id="admin-timetable-form" class="rec-form" novalidate>' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="adm-tt-batch" class="form-label">Select Batch</label>' +
+              '<select id="adm-tt-batch" name="batchId" class="form-select" data-admin-tt-batch="1">' + batchOptionsHtml + '</select>' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-tt-title" class="form-label">Batch Display Title</label>' +
+              '<input id="adm-tt-title" name="batchTitle" type="text" maxlength="80" class="form-input" value="' + escapeHtml(batch.batchTitle || '') + '" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-row-2">' +
+            '<div class="form-field">' +
+              '<label for="adm-tt-zoom" class="form-label">Zoom Meeting Link (optional HTTPS)</label>' +
+              '<input id="adm-tt-zoom" name="zoomUrl" type="url" maxlength="500" class="form-input" placeholder="https://zoom.us/j/..." value="' + escapeHtml(batch.zoomUrl || '') + '" />' +
+            '</div>' +
+            '<div class="form-field">' +
+              '<label for="adm-tt-sec-title" class="form-label">Schedule Section Heading</label>' +
+              '<input id="adm-tt-sec-title" name="sectionTitle" type="text" maxlength="80" class="form-input" value="' + escapeHtml(firstSec.title || 'Class Schedule') + '" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="adm-tt-lines" class="form-label">Schedule Lines (one entry per line)</label>' +
+            '<textarea id="adm-tt-lines" name="scheduleLines" class="form-input admin-timetable-textarea" rows="5" placeholder="Saturday 8.00 AM – 10.30 AM">' + escapeHtml(scheduleLines) + '</textarea>' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<button type="submit" class="btn btn-primary btn-sm"' + (timetableState.saving ? ' disabled' : '') + '>' + (timetableState.saving ? 'Saving...' : 'Save Timetable &amp; Zoom Link') + '</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-admin-tt-reset="1"' + (timetableState.saving ? ' disabled' : '') + '>Reset Batch to Default</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
+    );
+  }
+
+  function renderFlashcardsSection() {
+    var filtered = getFilteredFlashcards();
+    var masteredList = Array.isArray(state.masteredFlashcards) ? state.masteredFlashcards : [];
+    var totalCount = FLASHCARDS.length;
+    var masteredTotal = masteredList.filter(function (id) {
+      return FLASHCARDS.some(function (c) { return c.id === id; });
+    }).length;
+    var pct = totalCount > 0 ? Math.round((masteredTotal / totalCount) * 100) : 0;
+
+    if (flashcardUiState.currentIndex >= filtered.length) {
+      flashcardUiState.currentIndex = 0;
+    }
+    if (flashcardUiState.currentIndex < 0) {
+      flashcardUiState.currentIndex = 0;
+    }
+
+    var current = filtered[flashcardUiState.currentIndex] || null;
+    var isMastered = current ? masteredList.indexOf(current.id) !== -1 : false;
+
+    var unitOptionsHtml = '<option value="all"' + (flashcardUiState.lessonId === 'all' ? ' selected' : '') + '>All Units (01 – 12)</option>';
+    DATA.lessons.forEach(function (lesson) {
+      var lid = String(lesson.id);
+      unitOptionsHtml += '<option value="' + lid + '"' + (String(flashcardUiState.lessonId) === lid ? ' selected' : '') + '>' +
+        escapeHtml(lesson.code + ' — ' + lesson.titleEn) + '</option>';
+    });
+
+    var catBtn = function (val, label) {
+      var active = flashcardUiState.category === val;
+      return '<button type="button" class="flashcards-cat-tab' + (active ? ' is-active' : '') + '" data-fc-category="' + val + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + label + '</button>';
+    };
+
+    var cardHtml = '';
+    if (!current) {
+      cardHtml = '<div class="empty-state"><h3>No flashcards match this filter</h3><p>Switch back to All Units or All types to keep practicing.</p></div>';
+    } else {
+      var lessonObj = DATA.lessons.find(function (l) { return l.id === current.lessonId; });
+      var unitLabel = lessonObj ? lessonObj.code : ('LESSON ' + (current.lessonId < 10 ? '0' + current.lessonId : current.lessonId));
+      var catBadgeClass = current.category === 'formula' ? ' is-formula' : '';
+      var catLabel = current.category === 'formula' ? 'Formula' : 'Definition';
+
+      cardHtml =
+        '<div class="flashcard-stage">' +
+          '<button id="flashcard-flip-btn" type="button" class="flashcard-flip-btn' + (flashcardUiState.flipped ? ' is-flipped' : '') + '" data-fc-flip="1" aria-label="Flip flashcard">' +
+            '<div class="flashcard-face flashcard-face-front">' +
+              '<div class="flashcard-face-meta">' +
+                '<span class="flashcard-badge' + catBadgeClass + '">' + escapeHtml(unitLabel + ' · ' + catLabel) + '</span>' +
+                (isMastered ? '<span class="flashcard-badge is-mastered">Mastered</span>' : '<span class="flashcard-counter">Tap to reveal answer</span>') +
+              '</div>' +
+              '<div class="flashcard-front-text">' + escapeHtml(current.frontSi) + '</div>' +
+              '<div class="flashcard-hint-en">Question · Click card or press Space to flip</div>' +
+            '</div>' +
+            '<div class="flashcard-face flashcard-face-back">' +
+              '<div class="flashcard-face-meta">' +
+                '<span class="flashcard-badge' + catBadgeClass + '">' + escapeHtml(unitLabel + ' · Answer') + '</span>' +
+                (isMastered ? '<span class="flashcard-badge is-mastered">Mastered</span>' : '<span class="flashcard-counter">Tap to show question</span>') +
+              '</div>' +
+              '<div class="flashcard-back-text">' + escapeHtml(current.backSi) + '</div>' +
+              '<div class="flashcard-hint-en">' + escapeHtml(current.hintEn) + '</div>' +
+            '</div>' +
+          '</button>' +
+        '</div>' +
+        '<div class="flashcard-controls">' +
+          '<button type="button" class="btn btn-secondary" data-fc-prev="1"' + (filtered.length <= 1 ? ' disabled' : '') + '>← Previous</button>' +
+          '<span class="flashcard-counter tabular">' + (flashcardUiState.currentIndex + 1) + ' / ' + filtered.length + '</span>' +
+          '<button type="button" class="btn ' + (isMastered ? 'btn-secondary' : 'btn-primary') + '" data-fc-master="' + escapeHtml(current.id) + '">' + (isMastered ? 'Review Later' : 'Mark Mastered ✓') + '</button>' +
+          '<button type="button" class="btn btn-secondary" data-fc-next="1"' + (filtered.length <= 1 ? ' disabled' : '') + '>Next →</button>' +
+        '</div>' +
+        '<p class="flashcard-kbd-hint">Keyboard shortcuts: Space / Enter to flip · Left / Right arrows to navigate</p>';
+    }
+
+    var syncText = (recordingSession.user && recordingSession.user.role === 'student')
+      ? 'Synced to your account'
+      : 'Saved offline on this device';
+
+    return (
+      '<section class="flashcards-section" aria-label="Sinhala A/L Economics Flashcards">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Sinhala Definitions &amp; Formulas</h2>' +
+            '<p class="section-subheading">' + escapeHtml(syncText) + ' · Works offline once visited</p>' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-fc-shuffle="1">Shuffle Deck</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="flashcards-progress-wrap">' +
+          '<div class="flashcards-progress-head">' +
+            '<span>Mastery Progress</span>' +
+            '<strong class="tabular">' + masteredTotal + ' / ' + totalCount + ' mastered (' + pct + '%)</strong>' +
+          '</div>' +
+          '<progress class="flashcards-progress-meter" value="' + pct + '" max="100" aria-label="Flashcards mastery progress">' + pct + '%</progress>' +
+        '</div>' +
+        '<div class="flashcards-toolbar">' +
+          '<div class="flashcards-filters">' +
+            '<label for="fc-unit-select" class="sr-only">Filter flashcards by unit</label>' +
+            '<select id="fc-unit-select" class="form-select flashcards-filter-select" data-fc-unit="1">' + unitOptionsHtml + '</select>' +
+            '<div class="flashcards-cat-tabs" role="group" aria-label="Filter by card type">' +
+              catBtn('all', 'All') +
+              catBtn('definition', 'Definitions') +
+              catBtn('formula', 'Formulas') +
+            '</div>' +
+          '</div>' +
+          '<span class="flashcard-counter tabular">' + filtered.length + ' card(s) in deck</span>' +
+        '</div>' +
+        cardHtml +
+      '</section>'
+    );
+  }
+
+  function renderStudyPlannerSection() {
+    var targetIso = (DATA && DATA.examCountdown && DATA.examCountdown.targetIso) || '2027-08-10T00:00:00+05:30';
+    var overview = LOGIC.buildStudyPlannerOverview(DATA.lessons, state.completedIds, state.planner, targetIso, Date.now());
+    var planner = LOGIC.sanitizePlannerState(state.planner);
+
+    var unitRowsHtml = overview.units.map(function (u) {
+      var tone = getUnitVisual(u.id).tone;
+      return (
+        '<div class="planner-unit-row ' + tone + ' is-status-' + escapeHtml(u.status) + '">' +
+          '<div class="planner-unit-main">' +
+            '<div class="planner-unit-head">' +
+              '<span class="unit-tile-code">' + escapeHtml(u.code) + '</span>' +
+              '<span class="planner-weight-tag tabular">' + escapeHtml(u.weightLabel) + '</span>' +
+              (u.suggestedHours > 0 ? '<span class="planner-hours-tag tabular">~' + u.suggestedHours + ' hrs suggested</span>' : '<span class="planner-hours-tag is-done">Done</span>') +
+            '</div>' +
+            '<div class="planner-unit-title">' + escapeHtml(u.titleSi) + '</div>' +
+            '<div class="planner-unit-en">' + escapeHtml(u.titleEn) + '</div>' +
+          '</div>' +
+          '<div class="planner-unit-controls">' +
+            '<select class="form-select planner-status-select" data-planner-unit-status="' + u.id + '" aria-label="Status for ' + escapeHtml(u.code) + '">' +
+              '<option value="not_started"' + (u.status === 'not_started' ? ' selected' : '') + '>Not Started</option>' +
+              '<option value="in_progress"' + (u.status === 'in_progress' ? ' selected' : '') + '>In Progress</option>' +
+              '<option value="revised"' + (u.status === 'revised' ? ' selected' : '') + '>Revised</option>' +
+              '<option value="mastered"' + (u.status === 'mastered' ? ' selected' : '') + '>Mastered</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-jump-lesson="' + u.id + '">Open →</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var tasksHtml = planner.tasks.length === 0
+      ? '<p class="list-row-meta">No custom revision tasks yet. Add a weekly target below.</p>'
+      : '<div class="planner-task-list">' + planner.tasks.map(function (t) {
+          return (
+            '<div class="planner-task-item' + (t.done ? ' is-done' : '') + '">' +
+              '<label class="planner-task-check">' +
+                '<input type="checkbox" data-planner-task-toggle="' + escapeHtml(t.id) + '"' + (t.done ? ' checked' : '') + ' />' +
+                '<span>' + escapeHtml(t.text) + '</span>' +
+              '</label>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-planner-task-delete="' + escapeHtml(t.id) + '" aria-label="Delete task">Remove</button>' +
+            '</div>'
+          );
+        }).join('') + '</div>';
+
+    var syncHint = (recordingSession.user && recordingSession.user.role === 'student')
+      ? 'Synced to your student account'
+      : 'Saved locally on this device · Log in on Recordings to sync';
+
+    return (
+      '<section class="planner-section" aria-label="Personal August 2027 Study Planner">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">August 2027 A/L Study Planner</h2>' +
+            '<p class="section-subheading">' + escapeHtml(syncHint) + ' · Target exam date: 2027.08.10</p>' +
+          '</div>' +
+          '<div class="list-row-actions">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-planner-copy="1">' + (plannerUiState.copied ? 'Summary Copied!' : 'Copy Summary') + '</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-planner-print="1">Print Plan</button>' +
+          '</div>' +
+        '</div>' +
+
+        (plannerUiState.msg ? '<div class="rec-alert is-success" role="status">' + escapeHtml(plannerUiState.msg) + '</div>' : '') +
+
+        '<div class="planner-kpi-grid">' +
+          '<div class="planner-kpi-card is-blue">' +
+            '<span class="planner-kpi-label">Days Left</span>' +
+            '<strong class="planner-kpi-value tabular">' + overview.daysLeft + '</strong>' +
+            '<span class="planner-kpi-meta tabular">' + overview.weeksLeft + ' weeks remaining</span>' +
+          '</div>' +
+          '<div class="planner-kpi-card is-emerald">' +
+            '<span class="planner-kpi-label">Units Mastered</span>' +
+            '<strong class="planner-kpi-value tabular">' + overview.completedCount + ' / ' + overview.totalUnits + '</strong>' +
+            '<span class="planner-kpi-meta">' + overview.remainingUnits + ' units remaining</span>' +
+          '</div>' +
+          '<div class="planner-kpi-card is-amber">' +
+            '<span class="planner-kpi-label">Suggested Pace</span>' +
+            '<strong class="planner-kpi-value tabular">' + overview.recommendedUnitsPerWeek + '</strong>' +
+            '<span class="planner-kpi-meta">units per week</span>' +
+          '</div>' +
+          '<div class="planner-kpi-card">' +
+            '<span class="planner-kpi-label">Total Study Hours</span>' +
+            '<strong class="planner-kpi-value tabular">' + overview.totalRemainingHours.toLocaleString('en-US') + '</strong>' +
+            '<span class="planner-kpi-meta">at ' + overview.weeklyHours + ' hrs / week</span>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card planner-pace-card">' +
+          '<div class="planner-pace-row">' +
+            '<div>' +
+              '<h3 class="card-title">Weekly Study Commitment</h3>' +
+              '<p class="card-subtitle">Adjust your target Economics hours per week to recalculate suggested hours per unit.</p>' +
+            '</div>' +
+            '<div class="planner-hours-control">' +
+              '<label for="planner-weekly-hours" class="sr-only">Weekly Study Hours</label>' +
+              '<input id="planner-weekly-hours-range" type="range" min="2" max="45" value="' + Math.min(45, Math.max(2, planner.weeklyHours)) + '" data-planner-hours="1" />' +
+              '<input id="planner-weekly-hours" type="number" min="1" max="80" class="form-input tabular planner-hours-num" value="' + planner.weeklyHours + '" data-planner-hours="1" />' +
+              '<span class="planner-hours-unit">hrs/wk</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="planner-status-strip">' +
+            '<span>Not Started: <strong class="tabular">' + overview.statusCounts.not_started + '</strong></span>' +
+            '<span>In Progress: <strong class="tabular">' + overview.statusCounts.in_progress + '</strong></span>' +
+            '<span>Revised: <strong class="tabular">' + overview.statusCounts.revised + '</strong></span>' +
+            '<span>Mastered: <strong class="tabular">' + overview.statusCounts.mastered + '</strong></span>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="planner-main-grid">' +
+          '<section class="card planner-units-card">' +
+            '<div class="card-header">' +
+              '<div>' +
+                '<h3 class="card-title">Units Prioritized by Exam Weight</h3>' +
+                '<p class="card-subtitle">Highest-mark units are listed first so your revision time goes where it counts most.</p>' +
+              '</div>' +
+            '</div>' +
+            '<div class="planner-units-list">' + unitRowsHtml + '</div>' +
+          '</section>' +
+
+          '<div class="planner-side-stack">' +
+            '<section class="card planner-tasks-card">' +
+              '<div class="card-header">' +
+                '<div>' +
+                  '<h3 class="card-title">Weekly Revision Checklist</h3>' +
+                  '<p class="card-subtitle">Keep up to 20 short study targets.</p>' +
+                '</div>' +
+              '</div>' +
+              '<form id="planner-task-form" class="planner-task-form" novalidate>' +
+                '<input id="planner-task-input" name="taskText" type="text" maxlength="140" class="form-input" placeholder="e.g. Finish Unit 02 2024 MCQ set" />' +
+                '<button type="submit" class="btn btn-primary btn-sm">Add</button>' +
+              '</form>' +
+              tasksHtml +
+            '</section>' +
+
+            '<section class="card planner-notes-card">' +
+              '<div class="card-header">' +
+                '<div>' +
+                  '<h3 class="card-title">Personal Revision Notes</h3>' +
+                  '<p class="card-subtitle">Jot down weak topics, formulas, or teacher reminders.</p>' +
+                '</div>' +
+              '</div>' +
+              '<textarea id="planner-notes-input" class="form-input planner-notes-area" maxlength="1200" rows="5" placeholder="Write your study plan notes here..." data-planner-notes="1">' + escapeHtml(planner.notes || '') + '</textarea>' +
+            '</section>' +
+          '</div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderGraphLabSvg(eq) {
+    var W = 640;
+    var H = 400;
+    var padL = 62;
+    var padR = 32;
+    var padT = 26;
+    var padB = 54;
+    var plotW = W - padL - padR;
+    var plotH = H - padT - padB;
+    var maxP = eq.maxPrice;
+    var maxQ = eq.maxQty;
+
+    function sx(q) { return padL + (q / maxQ) * plotW; }
+    function sy(p) { return padT + plotH - (p / maxP) * plotH; }
+    function r1(v) { return Math.round(v * 10) / 10; }
+
+    // Gridlines (5 divisions)
+    var gridHtml = '';
+    for (var i = 0; i <= 5; i++) {
+      var pVal = Math.round((maxP / 5) * i);
+      var yPos = r1(sy(pVal));
+      gridHtml += '<line x1="' + padL + '" y1="' + yPos + '" x2="' + (W - padR) + '" y2="' + yPos + '" class="gl-grid" />';
+      gridHtml += '<text x="' + (padL - 10) + '" y="' + r1(yPos + 4) + '" class="gl-tick" text-anchor="end">' + pVal + '</text>';
+
+      var qVal = Math.round((maxQ / 5) * i);
+      var xPos = r1(sx(qVal));
+      gridHtml += '<line x1="' + xPos + '" y1="' + padT + '" x2="' + xPos + '" y2="' + (padT + plotH) + '" class="gl-grid" />';
+      gridHtml += '<text x="' + xPos + '" y="' + (padT + plotH + 18) + '" class="gl-tick" text-anchor="middle">' + qVal + '</text>';
+    }
+
+    // Demand curve endpoints (clipped to plot bounds)
+    var dQStart = 0;
+    var dPStart = eq.a;
+    if (dPStart > maxP) { dQStart = (eq.a - maxP) / eq.b; dPStart = maxP; }
+    var dQEnd = Math.min(maxQ, eq.a / eq.b);
+    var dPEnd = Math.max(0, eq.a - eq.b * dQEnd);
+
+    // Baseline supply curve endpoints
+    var sQStart = 0;
+    var sPStart = eq.c;
+    var sQEnd = Math.min(maxQ, (maxP - eq.c) / eq.d);
+    var sPEnd = Math.min(maxP, eq.c + eq.d * sQEnd);
+
+    // Shifted supply S+t endpoints
+    var stHtml = '';
+    if (eq.tax > 0) {
+      var stC = eq.c + eq.tax;
+      if (stC <= maxP) {
+        var stQEnd = Math.min(maxQ, (maxP - stC) / eq.d);
+        var stPEnd = Math.min(maxP, stC + eq.d * stQEnd);
+        stHtml = (
+          '<line x1="' + r1(sx(0)) + '" y1="' + r1(sy(Math.min(maxP, stC))) + '" x2="' + r1(sx(stQEnd)) + '" y2="' + r1(sy(stPEnd)) + '" class="gl-curve-supply-tax" />' +
+          '<text x="' + r1(Math.min(W - padR - 4, sx(stQEnd) - 6)) + '" y="' + r1(Math.max(padT + 14, sy(stPEnd) - 8)) + '" class="gl-label-st" text-anchor="end">S + t</text>'
+        );
+      }
+    }
+
+    // Shaded polygons
+    var areasHtml = '';
+    var hasTax = eq.tax > 0;
+    var activeQ = hasTax ? eq.qTax : eq.q0;
+    var activePb = hasTax ? eq.pb : eq.p0;
+    var activePs = hasTax ? eq.ps : eq.p0;
+
+    if (activeQ > 0) {
+      // Consumer Surplus triangle
+      var csPts = [
+        r1(sx(0)) + ',' + r1(sy(Math.min(maxP, eq.a))),
+        r1(sx(activeQ)) + ',' + r1(sy(Math.min(maxP, activePb))),
+        r1(sx(0)) + ',' + r1(sy(Math.min(maxP, activePb)))
+      ].join(' ');
+      areasHtml += '<polygon points="' + csPts + '" class="gl-area-cs" />';
+
+      // Producer Surplus triangle
+      var psPts = [
+        r1(sx(0)) + ',' + r1(sy(Math.max(0, eq.c))),
+        r1(sx(activeQ)) + ',' + r1(sy(Math.max(0, activePs))),
+        r1(sx(0)) + ',' + r1(sy(Math.max(0, activePs)))
+      ].join(' ');
+      areasHtml += '<polygon points="' + psPts + '" class="gl-area-ps" />';
+    }
+
+    if (hasTax && eq.qTax > 0) {
+      // Consumer tax burden rectangle (p0 -> pb)
+      var cRectY = sy(Math.min(maxP, eq.pb));
+      var cRectH = Math.max(0, sy(Math.min(maxP, eq.p0)) - cRectY);
+      areasHtml += '<rect x="' + r1(sx(0)) + '" y="' + r1(cRectY) + '" width="' + r1(Math.max(0, sx(eq.qTax) - sx(0))) + '" height="' + r1(cRectH) + '" class="gl-area-cb" />';
+
+      // Producer tax burden rectangle (ps -> p0)
+      var pRectY = sy(Math.min(maxP, eq.p0));
+      var pRectH = Math.max(0, sy(Math.max(0, eq.ps)) - pRectY);
+      areasHtml += '<rect x="' + r1(sx(0)) + '" y="' + r1(pRectY) + '" width="' + r1(Math.max(0, sx(eq.qTax) - sx(0))) + '" height="' + r1(pRectH) + '" class="gl-area-pb" />';
+    }
+
+    if (hasTax && eq.q0 > eq.qTax) {
+      // Deadweight Loss triangle
+      var dwlPts = [
+        r1(sx(eq.qTax)) + ',' + r1(sy(Math.min(maxP, eq.pb))),
+        r1(sx(eq.q0)) + ',' + r1(sy(Math.min(maxP, eq.p0))),
+        r1(sx(eq.qTax)) + ',' + r1(sy(Math.max(0, eq.ps)))
+      ].join(' ');
+      areasHtml += '<polygon points="' + dwlPts + '" class="gl-area-dwl" />';
+    }
+
+    // Equilibrium markers & dashed guide lines
+    var markersHtml = '';
+    if (eq.q0 > 0) {
+      var x0 = r1(sx(eq.q0));
+      var y0 = r1(sy(eq.p0));
+      markersHtml += (
+        '<line x1="' + padL + '" y1="' + y0 + '" x2="' + x0 + '" y2="' + y0 + '" class="gl-guide" />' +
+        '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x0 + '" y2="' + (padT + plotH) + '" class="gl-guide" />' +
+        '<circle cx="' + x0 + '" cy="' + y0 + '" r="5.5" class="gl-dot-eq" />' +
+        '<text x="' + r1(x0 + 8) + '" y="' + r1(y0 - 6) + '" class="gl-label-eq">E₀</text>'
+      );
+    }
+    if (hasTax && eq.qTax > 0) {
+      var xt = r1(sx(eq.qTax));
+      var yb = r1(sy(eq.pb));
+      var ys = r1(sy(eq.ps));
+      markersHtml += (
+        '<line x1="' + padL + '" y1="' + yb + '" x2="' + xt + '" y2="' + yb + '" class="gl-guide-pb" />' +
+        '<line x1="' + padL + '" y1="' + ys + '" x2="' + xt + '" y2="' + ys + '" class="gl-guide-ps" />' +
+        '<line x1="' + xt + '" y1="' + yb + '" x2="' + xt + '" y2="' + (padT + plotH) + '" class="gl-guide" />' +
+        '<circle cx="' + xt + '" cy="' + yb + '" r="5" class="gl-dot-pb" />' +
+        '<circle cx="' + xt + '" cy="' + ys + '" r="4.5" class="gl-dot-ps" />' +
+        '<text x="' + r1(xt - 8) + '" y="' + r1(yb - 9) + '" class="gl-label-pb" text-anchor="end">E₁ (Pᵦ)</text>' +
+        '<text x="' + (padL + 6) + '" y="' + r1(yb - 5) + '" class="gl-axis-tag-pb" text-anchor="start">Pᵦ</text>' +
+        '<text x="' + (padL + 6) + '" y="' + r1(ys + 13) + '" class="gl-axis-tag-ps" text-anchor="start">Pₛ</text>'
+      );
+    }
+
+    return (
+      '<svg id="graph-lab-svg" class="graph-lab-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Interactive Supply and Demand Equilibrium Graph">' +
+        gridHtml +
+        areasHtml +
+        '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" class="gl-axis" />' +
+        '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" class="gl-axis" />' +
+        '<line x1="' + r1(sx(dQStart)) + '" y1="' + r1(sy(dPStart)) + '" x2="' + r1(sx(dQEnd)) + '" y2="' + r1(sy(dPEnd)) + '" class="gl-curve-demand" />' +
+        '<line x1="' + r1(sx(sQStart)) + '" y1="' + r1(sy(sPStart)) + '" x2="' + r1(sx(sQEnd)) + '" y2="' + r1(sy(sPEnd)) + '" class="gl-curve-supply" />' +
+        stHtml +
+        markersHtml +
+        '<text x="' + r1(Math.min(W - padR - 4, sx(dQEnd))) + '" y="' + r1(Math.max(padT + 14, sy(dPEnd) - 10)) + '" class="gl-label-d" text-anchor="end">D</text>' +
+        '<text x="' + r1(Math.min(W - padR - 4, sx(sQEnd))) + '" y="' + r1(Math.min(padT + plotH - 8, sy(sPEnd) + 16)) + '" class="gl-label-s" text-anchor="end">S</text>' +
+        '<text x="' + (W / 2 + 12) + '" y="' + (H - 12) + '" class="gl-axis-title" text-anchor="middle">Quantity (Q) · ප්‍රමාණය</text>' +
+        '<text x="18" y="' + (padT + plotH / 2) + '" class="gl-axis-title" text-anchor="middle" transform="rotate(-90 18 ' + (padT + plotH / 2) + ')">Price (P) · මිල</text>' +
+      '</svg>'
+    );
+  }
+
+  function renderGraphLabMetrics(eq) {
+    var insightText = '';
+    if (eq.isCornerSolution) {
+      insightText = 'The specific tax exceeds the maximum market surplus (a − c), eliminating all trade and converting the entire surplus into Deadweight Loss.';
+    } else if (eq.tax === 0) {
+      insightText = 'Competitive equilibrium balances quantity demanded and supplied at P* = ' + eq.p0 + ', Q* = ' + eq.q0 + ' with zero deadweight loss.';
+    } else if (eq.consumerBurdenPct > eq.producerBurdenPct + 6) {
+      insightText = 'Because demand is relatively inelastic compared to supply, consumers pay ' + eq.consumerBurdenPct + '% of the tax burden (පාරිභෝගික බදු බර වැඩියි).';
+    } else if (eq.producerBurdenPct > eq.consumerBurdenPct + 6) {
+      insightText = 'Because demand is relatively elastic compared to supply, producers absorb ' + eq.producerBurdenPct + '% of the tax burden (නිෂ්පාදක බදු බර වැඩියි).';
+    } else {
+      insightText = 'Demand and supply have similar slopes at equilibrium, so the specific tax burden is shared almost equally (' + eq.consumerBurdenPct + '% / ' + eq.producerBurdenPct + '%).';
+    }
+
+    return (
+      '<div class="gl-metrics-grid">' +
+        '<div class="gl-metric-card"><span class="gl-metric-lbl">Baseline P* · සමතුලිත මිල</span><strong class="gl-metric-val tabular">' + eq.p0 + '</strong></div>' +
+        '<div class="gl-metric-card"><span class="gl-metric-lbl">Baseline Q* · සමතුලිත ප්‍රමාණය</span><strong class="gl-metric-val tabular">' + eq.q0 + '</strong></div>' +
+        '<div class="gl-metric-card is-blue"><span class="gl-metric-lbl">Buyer Price (Pᵦ)</span><strong class="gl-metric-val tabular">' + eq.pb + '</strong></div>' +
+        '<div class="gl-metric-card is-emerald"><span class="gl-metric-lbl">Seller Price (Pₛ)</span><strong class="gl-metric-val tabular">' + eq.ps + '</strong></div>' +
+        '<div class="gl-metric-card"><span class="gl-metric-lbl">Consumer Surplus (CS)</span><strong class="gl-metric-val tabular">' + eq.consumerSurplus + '</strong></div>' +
+        '<div class="gl-metric-card"><span class="gl-metric-lbl">Producer Surplus (PS)</span><strong class="gl-metric-val tabular">' + eq.producerSurplus + '</strong></div>' +
+        '<div class="gl-metric-card is-amber"><span class="gl-metric-lbl">Tax Revenue · බදු ආදායම</span><strong class="gl-metric-val tabular">' + eq.taxRevenue + '</strong></div>' +
+        '<div class="gl-metric-card is-rose"><span class="gl-metric-lbl">Deadweight Loss (DWL)</span><strong class="gl-metric-val tabular">' + eq.dwl + '</strong></div>' +
+      '</div>' +
+      '<div class="gl-incidence-row">' +
+        '<div class="gl-incidence-item"><span class="gl-metric-lbl">Consumer Burden · පාරිභෝගික බර</span><strong class="tabular">' + eq.consumerBurdenPct + '% (' + eq.consumerBurden + ')</strong></div>' +
+        '<div class="gl-incidence-item"><span class="gl-metric-lbl">Producer Burden · නිෂ්පාදක බර</span><strong class="tabular">' + eq.producerBurdenPct + '% (' + eq.producerBurden + ')</strong></div>' +
+        '<div class="gl-incidence-item"><span class="gl-metric-lbl">Point |PED| / PES at E₀</span><strong class="tabular">' + eq.pedAtEq + ' / ' + eq.pesAtEq + '</strong></div>' +
+      '</div>' +
+      '<p class="gl-insight-note">' + escapeHtml(insightText) + '</p>'
+    );
+  }
+
+  function updateGraphLabVisuals() {
+    if (!LOGIC || typeof LOGIC.computeMarketEquilibrium !== 'function') return;
+    var eq = LOGIC.computeMarketEquilibrium(graphLabState);
+    var stageEl = document.getElementById('graph-lab-svg-wrap');
+    var metricsEl = document.getElementById('graph-lab-metrics-wrap');
+    if (stageEl) stageEl.innerHTML = renderGraphLabSvg(eq);
+    if (metricsEl) metricsEl.innerHTML = renderGraphLabMetrics(eq);
+
+    var valIds = {
+      demandIntercept: 'gl-val-a',
+      demandSlope: 'gl-val-b',
+      supplyIntercept: 'gl-val-c',
+      supplySlope: 'gl-val-d',
+      specificTax: 'gl-val-t'
+    };
+    Object.keys(valIds).forEach(function (k) {
+      var el = document.getElementById(valIds[k]);
+      if (el) el.textContent = String(graphLabState[k]);
+    });
+  }
+
+  function renderGraphLabSection() {
+    var eq = LOGIC.computeMarketEquilibrium(graphLabState);
+    var presetBtns = Object.keys(GRAPH_LAB_PRESETS).map(function (key) {
+      var p = GRAPH_LAB_PRESETS[key];
+      var isActive = graphLabState.activePreset === key && key !== 'reset';
+      return '<button type="button" class="filter-tab' + (isActive ? ' is-active' : '') + '" data-gl-preset="' + key + '">' + escapeHtml(p.label) + '</button>';
+    }).join('');
+
+    return (
+      '<section class="graph-lab-section" aria-label="Supply, Demand and Tax Shift Graph Lab">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Supply, Demand &amp; Tax Visualizer</h2>' +
+            '<p class="section-subheading">Unit 02 &amp; 03 · Move sliders to explore equilibrium shifts, specific tax incidence, surpluses, and DWL.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Units 02–03</button>' +
+        '</div>' +
+
+        '<div class="filter-tabs gl-presets-bar" role="group" aria-label="Graph Lab presets">' + presetBtns + '</div>' +
+
+        '<div class="graph-lab-layout">' +
+          '<div class="card graph-lab-canvas-card">' +
+            '<div id="graph-lab-svg-wrap" class="graph-lab-svg-wrap">' + renderGraphLabSvg(eq) + '</div>' +
+            '<div class="gl-legend" aria-label="Graph legend">' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-demand"></i>Demand (D)</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-supply"></i>Supply (S)</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-st"></i>Supply + Tax (S+t)</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-cs"></i>CS</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-ps"></i>PS</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-cb"></i>Buyer Tax</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-pb"></i>Seller Tax</span>' +
+              '<span class="gl-legend-item"><i class="gl-swatch is-dwl"></i>DWL</span>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="card graph-lab-controls-card">' +
+            '<h3 class="card-title">Market Controls</h3>' +
+            '<p class="card-subtitle">Adjust curves: P = a − bQ and P = c + dQ + t</p>' +
+            '<div class="gl-sliders-stack">' +
+              '<label class="gl-slider-row">' +
+                '<span class="gl-slider-head"><span>Demand Shift (a)</span><strong id="gl-val-a" class="tabular">' + graphLabState.demandIntercept + '</strong></span>' +
+                '<input type="range" min="60" max="180" step="2" value="' + graphLabState.demandIntercept + '" data-gl-param="demandIntercept" />' +
+              '</label>' +
+              '<label class="gl-slider-row">' +
+                '<span class="gl-slider-head"><span>Demand Slope (b · Elasticity)</span><strong id="gl-val-b" class="tabular">' + graphLabState.demandSlope + '</strong></span>' +
+                '<input type="range" min="0.3" max="3.0" step="0.1" value="' + graphLabState.demandSlope + '" data-gl-param="demandSlope" />' +
+              '</label>' +
+              '<label class="gl-slider-row">' +
+                '<span class="gl-slider-head"><span>Supply Shift (c)</span><strong id="gl-val-c" class="tabular">' + graphLabState.supplyIntercept + '</strong></span>' +
+                '<input type="range" min="0" max="80" step="2" value="' + graphLabState.supplyIntercept + '" data-gl-param="supplyIntercept" />' +
+              '</label>' +
+              '<label class="gl-slider-row">' +
+                '<span class="gl-slider-head"><span>Supply Slope (d · Elasticity)</span><strong id="gl-val-d" class="tabular">' + graphLabState.supplySlope + '</strong></span>' +
+                '<input type="range" min="0.3" max="3.0" step="0.1" value="' + graphLabState.supplySlope + '" data-gl-param="supplySlope" />' +
+              '</label>' +
+              '<label class="gl-slider-row">' +
+                '<span class="gl-slider-head"><span>Specific Tax per Unit (t)</span><strong id="gl-val-t" class="tabular">' + graphLabState.specificTax + '</strong></span>' +
+                '<input type="range" min="0" max="50" step="1" value="' + graphLabState.specificTax + '" data-gl-param="specificTax" />' +
+              '</label>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div id="graph-lab-metrics-wrap" class="card graph-lab-metrics-card">' + renderGraphLabMetrics(eq) + '</div>' +
+      '</section>'
+    );
+  }
+
   function render() {
     var meta = SECTION_META[state.activeSection] || SECTION_META.home;
     var isHome = state.activeSection === 'home';
@@ -4102,6 +5402,12 @@
     var landingNavLinks = document.querySelectorAll('#topbar-landing-nav .landing-nav-link');
     landingNavLinks.forEach(function (btn) {
       btn.classList.toggle('is-active', btn.getAttribute('data-nav') === state.activeSection);
+    });
+
+    // Update active mobile bottom nav link
+    var bottomNavButtons = document.querySelectorAll('#mobile-bottom-nav .mobile-bottom-nav-item[data-bottom-nav]');
+    bottomNavButtons.forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-bottom-nav') === state.activeSection);
     });
 
     if (state.activeSection !== 'home') {
@@ -4123,6 +5429,15 @@
         break;
       case 'lessons':
         mainEl.innerHTML = renderLessonsSection();
+        break;
+      case 'study-planner':
+        mainEl.innerHTML = renderStudyPlannerSection();
+        break;
+      case 'flashcards':
+        mainEl.innerHTML = renderFlashcardsSection();
+        break;
+      case 'graph-lab':
+        mainEl.innerHTML = renderGraphLabSection();
         break;
       case 'reading-books':
         mainEl.innerHTML = renderMaterialCollection('readingBook', 'Reading Books (Lessons 01 – 12)', 'Core Sinhala-medium G.C.E. A/L Economics reading textbooks.');
@@ -4192,6 +5507,13 @@
     state.completedIds = saved.completedIds;
     state.recent = saved.recent;
     state.mcqAttempts = saved.mcqAttempts || [];
+    state.planner = LOGIC && typeof LOGIC.sanitizePlannerState === 'function'
+      ? LOGIC.sanitizePlannerState(saved.planner)
+      : state.planner;
+    state.masteredFlashcards = Array.isArray(saved.masteredFlashcards) ? saved.masteredFlashcards : [];
+    state.studyDays = Array.isArray(saved.studyDays) ? saved.studyDays : [];
+    state.missedQuestionIds = Array.isArray(saved.missedQuestionIds) ? saved.missedQuestionIds : [];
+    state.recordingBookmarks = saved.recordingBookmarks && typeof saved.recordingBookmarks === 'object' ? saved.recordingBookmarks : {};
 
     applyTheme();
 
@@ -4450,9 +5772,36 @@
         return;
       }
 
+      if (event.target.closest('[data-rec-clear-filters]')) {
+        recordingSession.selectedMonth = 'all';
+        recordingSession.selectedBatch = 'all';
+        recordingSession.selectedLessonId = 'all';
+        recordingSession.searchQuery = '';
+        render();
+        return;
+      }
+
+      var glPresetBtn = event.target.closest('[data-gl-preset]');
+      if (glPresetBtn) {
+        var presetKey = glPresetBtn.getAttribute('data-gl-preset');
+        var preset = GRAPH_LAB_PRESETS[presetKey];
+        if (preset) {
+          graphLabState.demandIntercept = preset.a;
+          graphLabState.demandSlope = preset.b;
+          graphLabState.supplyIntercept = preset.c;
+          graphLabState.supplySlope = preset.d;
+          graphLabState.specificTax = preset.t;
+          graphLabState.activePreset = presetKey === 'reset' ? 'equilibrium' : presetKey;
+          render();
+        }
+        return;
+      }
+
       var recWatchBtn = event.target.closest('[data-rec-watch]');
       if (recWatchBtn) {
         recordingSession.activeRecordingId = recWatchBtn.getAttribute('data-rec-watch');
+        recordingSession.activeStartSec = 0;
+        recordingSession.bookmarkError = '';
         render();
         requestAnimationFrame(function () {
           var playerEl = document.getElementById('recording-player-stage');
@@ -4463,8 +5812,47 @@
         return;
       }
 
+      var bmJumpBtn = event.target.closest('[data-bm-jump]');
+      if (bmJumpBtn) {
+        var jumpSec = Math.max(0, Number(bmJumpBtn.getAttribute('data-bm-jump')) || 0);
+        var videoEl = document.getElementById('recording-active-video');
+        if (videoEl) {
+          try {
+            videoEl.currentTime = jumpSec;
+            var playProm = videoEl.play();
+            if (playProm && typeof playProm.catch === 'function') playProm.catch(function () {});
+          } catch (_err) {}
+          return;
+        }
+        recordingSession.activeStartSec = jumpSec;
+        render();
+        return;
+      }
+
+      var bmDeleteBtn = event.target.closest('[data-bm-delete]');
+      if (bmDeleteBtn) {
+        var delRecId = bmDeleteBtn.getAttribute('data-bm-rec');
+        var delBmId = bmDeleteBtn.getAttribute('data-bm-delete');
+        state.recordingBookmarks = LOGIC.removeRecordingBookmark(state.recordingBookmarks, delRecId, delBmId);
+        persistLocalState();
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-bm-capture]')) {
+        var capVideo = document.getElementById('recording-active-video');
+        var timeInput = document.getElementById('rec-bm-time');
+        if (capVideo && timeInput) {
+          timeInput.value = LOGIC.formatTimestampLabel(capVideo.currentTime || 0);
+          timeInput.focus();
+        }
+        return;
+      }
+
       if (event.target.closest('[data-rec-close-player]')) {
         recordingSession.activeRecordingId = null;
+        recordingSession.activeStartSec = 0;
+        recordingSession.bookmarkError = '';
         render();
         return;
       }
@@ -4485,6 +5873,8 @@
         recordingSession.authTab = 'login';
         recordingSession.selectedMonth = 'all';
         recordingSession.selectedBatch = 'all';
+        recordingSession.selectedLessonId = 'all';
+        recordingSession.searchQuery = '';
         recordingSession.error = '';
         recordingSession.successMsg = 'You have been signed out.';
         fetch('/api/recordings/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'EconCampus' } }).catch(function () {});
@@ -4896,6 +6286,194 @@
             recordingSession.error = err ? err.message : 'Could not delete recording.';
             render();
           });
+        return;
+      }
+
+      var copyBankBtn = event.target.closest('[data-copy-bank-acc]');
+      if (copyBankBtn) {
+        var accNum = copyBankBtn.getAttribute('data-copy-bank-acc') || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(accNum).catch(function () {});
+        }
+        siteSettingsState.copiedBank = true;
+        render();
+        setTimeout(function () {
+          siteSettingsState.copiedBank = false;
+          if (state.activeSection === 'recording') render();
+        }, 1800);
+        return;
+      }
+
+      var bulkBtn = event.target.closest('[data-admin-bulk-action]');
+      if (bulkBtn) {
+        var bulkAction = bulkBtn.getAttribute('data-admin-bulk-action');
+        if (adminToolsState.selectedPhones.length === 0) return;
+        adminToolsState.bulkBusy = true;
+        adminToolsState.msg = '';
+        adminToolsState.error = '';
+        render();
+        apiFetch('/api/admin/students/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            phones: adminToolsState.selectedPhones.slice(),
+            month: adminToolsState.bulkMonth,
+            action: bulkAction
+          })
+        })
+          .then(function (data) {
+            adminToolsState.bulkBusy = false;
+            if (Array.isArray(data.students)) {
+              recordingSession.students = data.students;
+            }
+            var monthLbl = LOGIC.formatMonthLabel(adminToolsState.bulkMonth);
+            adminToolsState.msg = (bulkAction === 'unlock_month' ? 'Unlocked ' : 'Removed ') + monthLbl + ' for ' + (data.updatedCount || 0) + ' student(s).';
+            adminToolsState.selectedPhones = [];
+            render();
+          })
+          .catch(function (err) {
+            adminToolsState.bulkBusy = false;
+            adminToolsState.error = err ? err.message : 'Could not update selected students.';
+            render();
+          });
+        return;
+      }
+
+      var plannerDelBtn = event.target.closest('[data-planner-task-delete]');
+      if (plannerDelBtn) {
+        var rmTaskId = plannerDelBtn.getAttribute('data-planner-task-delete');
+        var curPlanner = LOGIC.sanitizePlannerState(state.planner);
+        curPlanner.tasks = curPlanner.tasks.filter(function (t) { return t.id !== rmTaskId; });
+        curPlanner.updatedAt = new Date().toISOString();
+        state.planner = curPlanner;
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-fc-flip]')) {
+        flashcardUiState.flipped = !flashcardUiState.flipped;
+        var flipBtn = document.getElementById('flashcard-flip-btn');
+        if (flipBtn) {
+          flipBtn.classList.toggle('is-flipped', flashcardUiState.flipped);
+        } else {
+          render();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-fc-prev]')) {
+        var prevList = getFilteredFlashcards();
+        if (prevList.length > 0) {
+          flashcardUiState.currentIndex = (flashcardUiState.currentIndex - 1 + prevList.length) % prevList.length;
+          flashcardUiState.flipped = false;
+          render();
+        }
+        return;
+      }
+
+      if (event.target.closest('[data-fc-next]')) {
+        var nextList = getFilteredFlashcards();
+        if (nextList.length > 0) {
+          flashcardUiState.currentIndex = (flashcardUiState.currentIndex + 1) % nextList.length;
+          flashcardUiState.flipped = false;
+          render();
+        }
+        return;
+      }
+
+      var fcCatBtn = event.target.closest('[data-fc-category]');
+      if (fcCatBtn) {
+        flashcardUiState.category = fcCatBtn.getAttribute('data-fc-category') || 'all';
+        flashcardUiState.currentIndex = 0;
+        flashcardUiState.flipped = false;
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-fc-shuffle]')) {
+        var ids = FLASHCARDS.map(function (c) { return c.id; });
+        for (var i = ids.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = ids[i];
+          ids[i] = ids[j];
+          ids[j] = tmp;
+        }
+        flashcardUiState.orderIds = ids;
+        flashcardUiState.currentIndex = 0;
+        flashcardUiState.flipped = false;
+        render();
+        return;
+      }
+
+      var fcMasterBtn = event.target.closest('[data-fc-master]');
+      if (fcMasterBtn) {
+        var cardId = fcMasterBtn.getAttribute('data-fc-master');
+        var wasMastered = state.masteredFlashcards.indexOf(cardId) !== -1;
+        state.masteredFlashcards = LOGIC.toggleMasteredFlashcard(state.masteredFlashcards, cardId);
+        if (!wasMastered) {
+          markStudyActivityToday();
+        }
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-admin-tt-reset]')) {
+        var resetBatchId = timetableState.selectedBatchId || '2028';
+        var remainingBatches = (timetableState.overrides.batches || []).filter(function (b) { return b.id !== resetBatchId; });
+        timetableState.saving = true;
+        timetableState.msg = '';
+        timetableState.error = '';
+        render();
+        apiFetch('/api/admin/timetable', {
+          method: 'PUT',
+          body: JSON.stringify({ overrides: { batches: remainingBatches } })
+        })
+          .then(function (data) {
+            timetableState.saving = false;
+            timetableState.overrides = LOGIC.sanitizeTimetableOverrides(data.overrides);
+            timetableState.msg = 'Batch ' + resetBatchId.toUpperCase() + ' timetable reset to default.';
+            render();
+          })
+          .catch(function (err) {
+            timetableState.saving = false;
+            timetableState.error = err ? err.message : 'Could not reset timetable.';
+            render();
+          });
+        return;
+      }
+
+      if (event.target.closest('[data-planner-copy]')) {
+        var pTarget = (DATA && DATA.examCountdown && DATA.examCountdown.targetIso) || '2027-08-10T00:00:00+05:30';
+        var pOv = LOGIC.buildStudyPlannerOverview(DATA.lessons, state.completedIds, state.planner, pTarget, Date.now());
+        var lines = [
+          'ECON CAMPUS — August 2027 Study Plan',
+          'Days Left: ' + pOv.daysLeft + ' (' + pOv.weeksLeft + ' weeks)',
+          'Pace: ' + pOv.recommendedUnitsPerWeek + ' units/week · ' + pOv.weeklyHours + ' hrs/week',
+          'Mastered: ' + pOv.completedCount + '/' + pOv.totalUnits + ' units',
+          '',
+          'Unit Priority:'
+        ];
+        pOv.units.forEach(function (u) {
+          lines.push('- ' + u.code + ' (' + u.weightLabel + '): ' + u.status.replace('_', ' ') + (u.suggestedHours > 0 ? ' · ~' + u.suggestedHours + 'h' : ''));
+        });
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(lines.join('\n')).catch(function () {});
+        }
+        plannerUiState.copied = true;
+        render();
+        setTimeout(function () {
+          plannerUiState.copied = false;
+          if (state.activeSection === 'study-planner') render();
+        }, 1800);
+        return;
+      }
+
+      if (event.target.closest('[data-planner-print]')) {
+        window.print();
+        return;
       }
     });
 
@@ -4908,6 +6486,31 @@
       var formData = new FormData(form);
       recordingSession.error = '';
       recordingSession.successMsg = '';
+
+      if (form.id === 'rec-bookmark-form') {
+        var bmRecId = form.getAttribute('data-bm-rec-id') || recordingSession.activeRecordingId;
+        var rawTime = String(formData.get('timestamp') || '').trim();
+        var rawLabel = String(formData.get('label') || '').trim();
+        var parsedSec = LOGIC.parseTimestampToSeconds(rawTime);
+        if (parsedSec === null) {
+          recordingSession.bookmarkError = 'Enter a valid timestamp like 04:30 or 1:12:00.';
+          render();
+          return;
+        }
+        if (!rawLabel) {
+          recordingSession.bookmarkError = 'Enter a short label describing this moment.';
+          render();
+          return;
+        }
+        recordingSession.bookmarkError = '';
+        state.recordingBookmarks = LOGIC.addRecordingBookmark(state.recordingBookmarks, bmRecId, {
+          seconds: parsedSec,
+          label: rawLabel
+        });
+        persistLocalState();
+        render();
+        return;
+      }
 
       if (form.id === 'rec-login-form') {
         var loginStay = formData.get('staySignedIn') === '1';
@@ -5378,6 +6981,133 @@
         return;
       }
 
+      if (form.id === 'admin-site-settings-form') {
+        var nextSettings = {
+          notice: {
+            enabled: formData.get('noticeEnabled') === '1',
+            title: String(formData.get('noticeTitle') || '').trim(),
+            tone: String(formData.get('noticeTone') || 'info'),
+            message: String(formData.get('noticeMessage') || '').trim(),
+            actionLabel: String(formData.get('noticeActionLabel') || '').trim(),
+            actionUrl: String(formData.get('noticeActionUrl') || '').trim()
+          },
+          bankDetails: {
+            bankName: String(formData.get('bankName') || '').trim(),
+            branch: String(formData.get('bankBranch') || '').trim(),
+            feeNote: String(formData.get('bankFeeNote') || '').trim(),
+            accountName: String(formData.get('bankAccountName') || '').trim(),
+            accountNumber: String(formData.get('bankAccountNumber') || '').trim(),
+            instructions: String(formData.get('bankInstructions') || '').trim()
+          }
+        };
+        if (nextSettings.notice.enabled && !nextSettings.notice.title) {
+          siteSettingsState.error = 'Enter a notice title before enabling the Live Class Notice.';
+          siteSettingsState.msg = '';
+          render();
+          return;
+        }
+        if (nextSettings.notice.actionUrl && LOGIC.validateHttpsUrl(nextSettings.notice.actionUrl) === false) {
+          siteSettingsState.error = 'Notice action link must start with https://';
+          siteSettingsState.msg = '';
+          render();
+          return;
+        }
+        siteSettingsState.saving = true;
+        siteSettingsState.msg = '';
+        siteSettingsState.error = '';
+        render();
+        apiFetch('/api/admin/site/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ settings: nextSettings })
+        })
+          .then(function (data) {
+            siteSettingsState.saving = false;
+            siteSettingsState.settings = LOGIC.sanitizeSiteSettings(data.settings);
+            siteSettingsState.msg = 'Live class notice and bank deposit details saved.';
+            render();
+          })
+          .catch(function (err) {
+            siteSettingsState.saving = false;
+            siteSettingsState.error = err ? err.message : 'Could not save site settings.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'admin-timetable-form') {
+        var ttBatchId = String(formData.get('batchId') || timetableState.selectedBatchId || '2028').trim();
+        var ttTitle = String(formData.get('batchTitle') || '').trim().slice(0, 80);
+        var ttZoomRaw = String(formData.get('zoomUrl') || '').trim();
+        var ttSecTitle = String(formData.get('sectionTitle') || 'Class Schedule').trim().slice(0, 80);
+        var ttLines = String(formData.get('scheduleLines') || '')
+          .split(/\r?\n/)
+          .map(function (line) { return line.trim().slice(0, 160); })
+          .filter(Boolean)
+          .slice(0, 12);
+
+        if (ttZoomRaw && LOGIC.validateHttpsUrl(ttZoomRaw) === false) {
+          timetableState.error = 'Zoom meeting link must start with https://';
+          timetableState.msg = '';
+          render();
+          return;
+        }
+
+        var existingList = Array.isArray(timetableState.overrides && timetableState.overrides.batches)
+          ? timetableState.overrides.batches.filter(function (b) { return b && b.id !== ttBatchId; })
+          : [];
+        existingList.push({
+          id: ttBatchId,
+          batchTitle: ttTitle,
+          zoomUrl: ttZoomRaw,
+          sections: ttLines.length > 0 ? [{ title: ttSecTitle || 'Class Schedule', divided: false, bulleted: true, items: ttLines }] : []
+        });
+
+        timetableState.selectedBatchId = ttBatchId;
+        timetableState.saving = true;
+        timetableState.msg = '';
+        timetableState.error = '';
+        render();
+        apiFetch('/api/admin/timetable', {
+          method: 'PUT',
+          body: JSON.stringify({ overrides: { batches: existingList } })
+        })
+          .then(function (data) {
+            timetableState.saving = false;
+            timetableState.overrides = LOGIC.sanitizeTimetableOverrides(data.overrides);
+            timetableState.msg = 'Timetable and Zoom link saved for batch ' + ttBatchId.toUpperCase() + '.';
+            render();
+          })
+          .catch(function (err) {
+            timetableState.saving = false;
+            timetableState.error = err ? err.message : 'Could not save timetable.';
+            render();
+          });
+        return;
+      }
+
+      if (form.id === 'planner-task-form') {
+        var taskText = String(formData.get('taskText') || '').trim();
+        if (!taskText) return;
+        var nextPlanner = LOGIC.sanitizePlannerState(state.planner);
+        if (nextPlanner.tasks.length >= 20) {
+          plannerUiState.msg = 'Checklist holds up to 20 tasks. Remove a completed task to add another.';
+          render();
+          return;
+        }
+        nextPlanner.tasks.unshift({
+          id: 't-' + Date.now().toString(36),
+          text: taskText.slice(0, 140),
+          done: false
+        });
+        nextPlanner.updatedAt = new Date().toISOString();
+        state.planner = nextPlanner;
+        plannerUiState.msg = '';
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
       if (form.id === 'admin-recording-form') {
         apiFetch('/api/admin/recordings', {
           method: 'POST',
@@ -5442,9 +7172,195 @@
         return;
       }
 
+      var analyticsMonthSel = event.target.closest('[data-admin-analytics-month]');
+      if (analyticsMonthSel) {
+        adminToolsState.analyticsMonth = analyticsMonthSel.value;
+        adminToolsState.selectedPhones = [];
+        render();
+        return;
+      }
+
+      var stuBatchSel = event.target.closest('[data-admin-stu-batch]');
+      if (stuBatchSel) {
+        adminToolsState.batchFilter = stuBatchSel.value;
+        adminToolsState.selectedPhones = [];
+        render();
+        return;
+      }
+
+      var stuPaidSel = event.target.closest('[data-admin-stu-paid]');
+      if (stuPaidSel) {
+        adminToolsState.paidStatusFilter = stuPaidSel.value;
+        adminToolsState.selectedPhones = [];
+        render();
+        return;
+      }
+
+      var bulkMonthSel = event.target.closest('[data-admin-bulk-month]');
+      if (bulkMonthSel) {
+        adminToolsState.bulkMonth = bulkMonthSel.value;
+        return;
+      }
+
+      var selectAllCb = event.target.closest('[data-admin-select-all]');
+      if (selectAllCb) {
+        var vis = LOGIC.filterAdminStudents(recordingSession.students, {
+          query: adminToolsState.studentQuery,
+          batch: adminToolsState.batchFilter,
+          paidMonth: adminToolsState.analyticsMonth,
+          paidStatus: adminToolsState.paidStatusFilter
+        });
+        adminToolsState.selectedPhones = selectAllCb.checked
+          ? vis.map(function (s) { return s.phone; })
+          : [];
+        render();
+        return;
+      }
+
+      var stuSelectCb = event.target.closest('[data-admin-stu-select]');
+      if (stuSelectCb) {
+        var selPhone = stuSelectCb.getAttribute('data-admin-stu-select');
+        var nextList = adminToolsState.selectedPhones.filter(function (p) { return p !== selPhone; });
+        if (stuSelectCb.checked) nextList.push(selPhone);
+        adminToolsState.selectedPhones = nextList;
+        render();
+        return;
+      }
+
+      var plannerStatusSel = event.target.closest('[data-planner-unit-status]');
+      if (plannerStatusSel) {
+        var uId = String(plannerStatusSel.getAttribute('data-planner-unit-status'));
+        var uStatus = plannerStatusSel.value;
+        var nextPl = LOGIC.sanitizePlannerState(state.planner);
+        nextPl.unitStatuses[uId] = uStatus;
+        nextPl.updatedAt = new Date().toISOString();
+        state.planner = nextPl;
+        var uNum = Number(uId);
+        if (uStatus === 'mastered' && state.completedIds.indexOf(uNum) === -1) {
+          state.completedIds = LOGIC.toggleCompletedLesson(state.completedIds, uNum);
+          markStudyActivityToday();
+        } else if (uStatus !== 'mastered' && state.completedIds.indexOf(uNum) !== -1) {
+          state.completedIds = LOGIC.toggleCompletedLesson(state.completedIds, uNum);
+        }
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
+      var fcUnitSel = event.target.closest('[data-fc-unit]');
+      if (fcUnitSel) {
+        flashcardUiState.lessonId = fcUnitSel.value || 'all';
+        flashcardUiState.currentIndex = 0;
+        flashcardUiState.flipped = false;
+        render();
+        return;
+      }
+
+      var admTtBatchSel = event.target.closest('[data-admin-tt-batch]');
+      if (admTtBatchSel) {
+        timetableState.selectedBatchId = admTtBatchSel.value || '2028';
+        timetableState.msg = '';
+        timetableState.error = '';
+        render();
+        return;
+      }
+
+      var plannerTaskCb = event.target.closest('[data-planner-task-toggle]');
+      if (plannerTaskCb) {
+        var tgId = plannerTaskCb.getAttribute('data-planner-task-toggle');
+        var plTask = LOGIC.sanitizePlannerState(state.planner);
+        plTask.tasks.forEach(function (t) {
+          if (t.id === tgId) t.done = plannerTaskCb.checked;
+        });
+        plTask.updatedAt = new Date().toISOString();
+        state.planner = plTask;
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
+      var plannerHoursEl = event.target.closest('[data-planner-hours]');
+      if (plannerHoursEl) {
+        var nextHours = Math.max(1, Math.min(80, Math.round(Number(plannerHoursEl.value) || 12)));
+        var plH = LOGIC.sanitizePlannerState(state.planner);
+        plH.weeklyHours = nextHours;
+        plH.updatedAt = new Date().toISOString();
+        state.planner = plH;
+        persistLocalState();
+        syncProgressToServer();
+        render();
+        return;
+      }
+
       var lessonSel = event.target.closest('[data-quiz-select-lesson]');
       if (lessonSel) {
         mcqQuiz.selectedLessonId = Number(lessonSel.value || 1);
+        return;
+      }
+
+      var recLessonSel = event.target.closest('[data-rec-lesson]');
+      if (recLessonSel) {
+        recordingSession.selectedLessonId = recLessonSel.value || 'all';
+        render();
+        return;
+      }
+    });
+
+    // Live input handlers for Graph Lab sliders, recordings search, admin student search, and planner notes
+    var plannerNotesTimer = null;
+    document.getElementById('main-content').addEventListener('input', function (event) {
+      var glSlider = event.target.closest('[data-gl-param]');
+      if (glSlider) {
+        var paramKey = glSlider.getAttribute('data-gl-param');
+        if (paramKey && Object.prototype.hasOwnProperty.call(graphLabState, paramKey)) {
+          graphLabState[paramKey] = Number(glSlider.value);
+          graphLabState.activePreset = '';
+          var activePresetBtns = document.querySelectorAll('.gl-presets-bar .filter-tab.is-active');
+          activePresetBtns.forEach(function (b) { b.classList.remove('is-active'); });
+          updateGraphLabVisuals();
+        }
+        return;
+      }
+
+      var recSearchEl = event.target.closest('[data-rec-search]');
+      if (recSearchEl) {
+        recordingSession.searchQuery = recSearchEl.value || '';
+        var recCaret = recSearchEl.selectionStart;
+        render();
+        var nextRecEl = document.getElementById('rec-search-input');
+        if (nextRecEl) {
+          nextRecEl.focus();
+          try { nextRecEl.setSelectionRange(recCaret, recCaret); } catch (_err) {}
+        }
+        return;
+      }
+
+      var searchStuEl = event.target.closest('[data-admin-stu-search]');
+      if (searchStuEl) {
+        adminToolsState.studentQuery = searchStuEl.value || '';
+        var caretPos = searchStuEl.selectionStart;
+        render();
+        var nextEl = document.getElementById('adm-stu-filter-q');
+        if (nextEl) {
+          nextEl.focus();
+          try { nextEl.setSelectionRange(caretPos, caretPos); } catch (_err) {}
+        }
+        return;
+      }
+
+      var notesEl = event.target.closest('[data-planner-notes]');
+      if (notesEl) {
+        var plN = LOGIC.sanitizePlannerState(state.planner);
+        plN.notes = String(notesEl.value || '').slice(0, 1200);
+        plN.updatedAt = new Date().toISOString();
+        state.planner = plN;
+        clearTimeout(plannerNotesTimer);
+        plannerNotesTimer = setTimeout(function () {
+          persistLocalState();
+          syncProgressToServer();
+        }, 450);
       }
     });
 
@@ -5540,8 +7456,153 @@
       }, 180);
     });
 
+    // Floating quick-jump menu controls
+    var quickJumpRoot = document.getElementById('quick-jump-root');
+    var quickJumpFab = document.getElementById('quick-jump-fab');
+    var quickJumpMenu = document.getElementById('quick-jump-menu');
+    function setQuickJumpOpen(isOpen) {
+      if (!quickJumpFab || !quickJumpMenu || !quickJumpRoot) return;
+      quickJumpRoot.classList.toggle('is-open', isOpen);
+      quickJumpFab.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      quickJumpMenu.hidden = !isOpen;
+    }
+    if (quickJumpFab && quickJumpMenu) {
+      quickJumpFab.addEventListener('click', function () {
+        setQuickJumpOpen(quickJumpMenu.hidden);
+      });
+      quickJumpMenu.addEventListener('click', function (event) {
+        var item = event.target.closest('[data-quick-jump]');
+        if (item) {
+          var targetSec = item.getAttribute('data-quick-jump');
+          setQuickJumpOpen(false);
+          navigateTo(targetSec);
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (!quickJumpMenu.hidden && quickJumpRoot && !quickJumpRoot.contains(event.target)) {
+          setQuickJumpOpen(false);
+        }
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !quickJumpMenu.hidden) {
+          setQuickJumpOpen(false);
+          quickJumpFab.focus();
+        }
+      });
+    }
+
+    // Mobile bottom navigation bar
+    var mobileBottomNav = document.getElementById('mobile-bottom-nav');
+    if (mobileBottomNav) {
+      mobileBottomNav.addEventListener('click', function (event) {
+        var openMoreBtn = event.target.closest('[data-open-sidebar]');
+        if (openMoreBtn) {
+          openMobileDrawer();
+          return;
+        }
+        var navBtn = event.target.closest('[data-bottom-nav]');
+        if (navBtn) {
+          navigateTo(navBtn.getAttribute('data-bottom-nav'));
+        }
+      });
+    }
+
+    // Keyboard navigation on Flashcards view
+    document.addEventListener('keydown', function (event) {
+      if (state.activeSection !== 'flashcards') return;
+      var tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return;
+      var list = getFilteredFlashcards();
+      if (!list.length) return;
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        flashcardUiState.flipped = !flashcardUiState.flipped;
+        var flipBtnEl = document.getElementById('flashcard-flip-btn');
+        if (flipBtnEl) flipBtnEl.classList.toggle('is-flipped', flashcardUiState.flipped);
+      } else if (event.key === 'ArrowRight') {
+        flashcardUiState.currentIndex = (flashcardUiState.currentIndex + 1) % list.length;
+        flashcardUiState.flipped = false;
+        render();
+      } else if (event.key === 'ArrowLeft') {
+        flashcardUiState.currentIndex = (flashcardUiState.currentIndex - 1 + list.length) % list.length;
+        flashcardUiState.flipped = false;
+        render();
+      }
+    });
+
+    // Offline / Online status indicator
+    var offlineBanner = document.getElementById('offline-indicator');
+    function updateOfflineBanner() {
+      if (!offlineBanner) return;
+      offlineBanner.hidden = navigator.onLine !== false;
+    }
+    updateOfflineBanner();
+    window.addEventListener('online', updateOfflineBanner);
+    window.addEventListener('offline', updateOfflineBanner);
+
+    // PWA Install Prompt (Android/Desktop Chromium + iOS Safari fallback)
+    var deferredInstallPrompt = null;
+    var pwaInstallBtn = document.getElementById('pwa-install-btn');
+    var iosInstallModal = document.getElementById('ios-install-modal');
+    var iosCloseBtn = document.getElementById('ios-install-close-btn');
+    var iosOkBtn = document.getElementById('ios-install-ok-btn');
+
+    function isStandaloneMode() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+    }
+    function isIosSafari() {
+      var ua = window.navigator.userAgent || '';
+      var isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+      var isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+      return isIos && isSafari;
+    }
+
+    if (pwaInstallBtn && !isStandaloneMode()) {
+      if (isIosSafari()) {
+        pwaInstallBtn.hidden = false;
+      }
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (!isStandaloneMode()) {
+          pwaInstallBtn.hidden = false;
+        }
+      });
+      window.addEventListener('appinstalled', function () {
+        deferredInstallPrompt = null;
+        pwaInstallBtn.hidden = true;
+      });
+      pwaInstallBtn.addEventListener('click', function () {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          deferredInstallPrompt.userChoice.then(function () {
+            deferredInstallPrompt = null;
+            pwaInstallBtn.hidden = true;
+          }).catch(function () {});
+        } else if (isIosSafari() && iosInstallModal && typeof iosInstallModal.showModal === 'function') {
+          iosInstallModal.showModal();
+        }
+      });
+    }
+    if (iosCloseBtn && iosInstallModal) {
+      iosCloseBtn.addEventListener('click', function () { iosInstallModal.close(); });
+    }
+    if (iosOkBtn && iosInstallModal) {
+      iosOkBtn.addEventListener('click', function () { iosInstallModal.close(); });
+    }
+
+    // Register Service Worker for offline access & installability
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
+
     fetchAdSettings();
     fetchLibraryLinks();
+    fetchSiteSettings();
+    fetchTimetableOverrides();
     fetchRecordingStatus();
     restoreRecordingSessionOnBoot();
     render();

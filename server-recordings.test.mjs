@@ -1368,3 +1368,305 @@ test('security hardening: rate limiting, honeypot, CSRF, token revocation, magic
   }
 });
 
+test('site settings, bulk student month management, and planner sync enforce auth and validation', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-campus-admin-upgrade-'));
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  process.env.ECON_ADMIN_PASSCODE = 'AdminUpgrade2027!';
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    // Public read returns empty defaults
+    const pubBefore = await invokeApi(handler, { method: 'GET', url: '/api/site/settings' });
+    assert.equal(pubBefore.status, 200);
+    assert.equal(pubBefore.body.settings.notice.enabled, false);
+
+    // Admin login
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'AdminUpgrade2027!' }
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.body.token;
+
+    // Register two students
+    const s1 = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Bulk Student One', phone: '0771110001', batch: '2027', password: 'Password1!' }
+    });
+    const s2 = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Bulk Student Two', phone: '0771110002', batch: '2028', password: 'Password1!' }
+    });
+    assert.equal(s1.status, 201);
+    assert.equal(s2.status, 201);
+    const stuToken = s1.body.token;
+
+    // Student cannot edit site settings or run bulk actions
+    const stuSitePut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/site/settings',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { settings: { notice: { enabled: true, title: 'Hack' } } }
+    });
+    assert.equal(stuSitePut.status, 403);
+
+    const stuBulk = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/bulk',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { phones: ['0771110001'], month: '2026-12', action: 'unlock_month' }
+    });
+    assert.equal(stuBulk.status, 403);
+
+    // Reject non-HTTPS notice actionUrl
+    const badSite = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/site/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        settings: {
+          notice: { enabled: true, title: 'Zoom Class', message: 'Tonight 7 PM', actionUrl: 'javascript:alert(1)' }
+        }
+      }
+    });
+    assert.equal(badSite.status, 400);
+
+    // Reject enabling notice without title
+    const noTitle = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/site/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        settings: { notice: { enabled: true, title: '   ' } }
+      }
+    });
+    assert.equal(noTitle.status, 400);
+
+    // Save valid live notice & bank details
+    const goodSite = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/site/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        settings: {
+          notice: {
+            enabled: true,
+            title: '2027 Theory Live Class',
+            message: 'Saturday 7:00 PM on Zoom',
+            tone: 'info',
+            actionLabel: 'View Timetable',
+            actionUrl: 'https://econcampus.site/#class-details'
+          },
+          bankDetails: {
+            bankName: 'Bank of Ceylon',
+            branch: 'Kandy',
+            accountName: 'Econ Campus',
+            accountNumber: '0012345678',
+            feeNote: 'Rs. 3,000 / month',
+            instructions: 'Write your phone number on the slip.'
+          }
+        }
+      }
+    });
+    assert.equal(goodSite.status, 200);
+    const pubAfter = await invokeApi(handler, { method: 'GET', url: '/api/site/settings' });
+    assert.equal(pubAfter.body.settings.notice.enabled, true);
+    assert.equal(pubAfter.body.settings.notice.title, '2027 Theory Live Class');
+    assert.equal(pubAfter.body.settings.bankDetails.accountNumber, '0012345678');
+
+    // Bulk unlock month for both students (and ignore teacher phone)
+    const bulkUnlock = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/bulk',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { phones: ['0771110001', '0771110002', '0706444353'], month: '2026-12', action: 'unlock_month' }
+    });
+    assert.equal(bulkUnlock.status, 200);
+    assert.equal(bulkUnlock.body.updatedCount, 2);
+    assert.equal(bulkUnlock.body.selectedCount, 2);
+
+    // Bulk remove month from one student
+    const bulkRemove = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/students/bulk',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { phones: ['0771110002'], month: '2026-12', action: 'remove_month' }
+    });
+    assert.equal(bulkRemove.status, 200);
+    assert.equal(bulkRemove.body.updatedCount, 1);
+    const stu2After = bulkRemove.body.students.find((s) => s.phone === '0771110002');
+    assert.deepEqual(stu2After.paidMonths, []);
+
+    // Student study planner sync & sanitization
+    const saveProg = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: {
+        completedIds: [1, 2],
+        recent: [],
+        mcqAttempts: [],
+        planner: {
+          weeklyHours: 140, // clamped to 80
+          unitStatuses: { '1': 'mastered', '2': 'bogus_status', '3': 'revised' },
+          notes: 'Finish Demand & Supply past paper MCQs',
+          tasks: [{ id: 't1', text: 'Revise Unit 02 graphs', done: true }]
+        }
+      }
+    });
+    assert.equal(saveProg.status, 200);
+    assert.equal(saveProg.body.progress.planner.weeklyHours, 80);
+    assert.equal(saveProg.body.progress.planner.unitStatuses['1'], 'mastered');
+    assert.equal(saveProg.body.progress.planner.unitStatuses['2'], 'not_started');
+    assert.equal(saveProg.body.progress.planner.unitStatuses['3'], 'revised');
+    assert.equal(saveProg.body.progress.planner.tasks.length, 1);
+
+    const getProg = await invokeApi(handler, {
+      method: 'GET',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${stuToken}` }
+    });
+    assert.equal(getProg.status, 200);
+    assert.equal(getProg.body.progress.planner.notes, 'Finish Demand & Supply past paper MCQs');
+  } finally {
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('timetable API enforces admin auth and HTTPS zoom URLs, persists overrides, and syncs masteredFlashcards', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-timetable-test-'));
+  const prevAdminPass = process.env.ECON_ADMIN_PASSCODE;
+  process.env.ECON_ADMIN_PASSCODE = 'TimetableAdmin2027!';
+  try {
+    const handler = createRecordingsService(tmpDir);
+
+    const pubEmpty = await invokeApi(handler, { method: 'GET', url: '/api/timetable' });
+    assert.equal(pubEmpty.status, 200);
+    assert.deepEqual(pubEmpty.body.overrides.batches, []);
+
+    const stuReg = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/recordings/register',
+      body: { name: 'Flashcard Student', phone: '0775559999', batch: '2028', password: 'Password1!' }
+    });
+    assert.equal(stuReg.status, 201);
+    const stuToken = stuReg.body.token;
+
+    const unauthPut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/timetable',
+      body: { overrides: { batches: [] } }
+    });
+    assert.equal(unauthPut.status, 401);
+
+    const stuPut = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/timetable',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: { overrides: { batches: [] } }
+    });
+    assert.equal(stuPut.status, 403);
+
+    const adminLogin = await invokeApi(handler, {
+      method: 'POST',
+      url: '/api/admin/login',
+      body: { password: 'TimetableAdmin2027!' }
+    });
+    const adminToken = adminLogin.body.token;
+
+    // Reject javascript: zoom URL
+    const badZoom = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/timetable',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        overrides: {
+          batches: [
+            { id: '2028', batchTitle: '2028 Batch', zoomUrl: 'javascript:alert(1)', sections: [] }
+          ]
+        }
+      }
+    });
+    assert.equal(badZoom.status, 400);
+
+    // Reject invalid batch ID
+    const badBatch = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/timetable',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        overrides: {
+          batches: [
+            { id: '2030', batchTitle: 'Future Batch', zoomUrl: '', sections: [] }
+          ]
+        }
+      }
+    });
+    assert.equal(badBatch.status, 400);
+
+    // Save valid timetable override with HTTPS Zoom link
+    const saveRes = await invokeApi(handler, {
+      method: 'PUT',
+      url: '/api/admin/timetable',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        overrides: {
+          batches: [
+            {
+              id: '2028',
+              batchTitle: '2028 Live Theory',
+              zoomUrl: 'https://zoom.us/j/1234567890',
+              sections: [
+                {
+                  title: 'Weekly Classes',
+                  bulleted: true,
+                  items: ['Saturday 8.00 AM - 10.30 AM', 'Wednesday 6.30 PM - 8.30 PM']
+                }
+              ]
+            }
+          ]
+        }
+      }
+    });
+    assert.equal(saveRes.status, 200);
+
+    // Reload fresh service instance to verify disk persistence
+    const reloaded = createRecordingsService(tmpDir);
+    const pubAfter = await invokeApi(reloaded, { method: 'GET', url: '/api/timetable' });
+    assert.equal(pubAfter.status, 200);
+    assert.equal(pubAfter.body.overrides.batches.length, 1);
+    assert.equal(pubAfter.body.overrides.batches[0].batchTitle, '2028 Live Theory');
+    assert.equal(pubAfter.body.overrides.batches[0].zoomUrl, 'https://zoom.us/j/1234567890');
+    assert.equal(pubAfter.body.overrides.batches[0].sections[0].items.length, 2);
+
+    // Mastered flashcards sync & sanitization
+    const saveProg = await invokeApi(reloaded, {
+      method: 'PUT',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: {
+        completedIds: [1],
+        masteredFlashcards: ['fc-1-1', 'fc-2-2', 'fc-1-1', 'bad card!']
+      }
+    });
+    assert.equal(saveProg.status, 200);
+    assert.deepEqual(saveProg.body.progress.masteredFlashcards, ['fc-1-1', 'fc-2-2']);
+
+    const getProg = await invokeApi(reloaded, {
+      method: 'GET',
+      url: '/api/student/progress',
+      headers: { authorization: `Bearer ${stuToken}` }
+    });
+    assert.equal(getProg.status, 200);
+    assert.deepEqual(getProg.body.progress.masteredFlashcards, ['fc-1-1', 'fc-2-2']);
+  } finally {
+    if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+

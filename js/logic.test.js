@@ -538,3 +538,342 @@ test('mergeStudentProgress deduplicates completed IDs, recent items, and sorts M
   assert.equal(EconLogic.formatSlipStatusLabel('rejected').tone, 'is-rose');
   assert.equal(EconLogic.formatSlipStatusLabel('pending').tone, 'is-amber');
 });
+
+test('parseSlipAmount, computeAdminAnalytics, filterAdminStudents, and buildWhatsAppReminderUrl behave deterministically', () => {
+  assert.equal(EconLogic.parseSlipAmount('Rs. 3,000'), 3000);
+  assert.equal(EconLogic.parseSlipAmount('2500.50'), 2501);
+  assert.equal(EconLogic.parseSlipAmount(''), 0);
+  assert.equal(EconLogic.parseSlipAmount(-100), 0);
+
+  const students = [
+    { name: 'Amali Perera', phone: '0771234567', batch: '2027', paidMonths: ['2026-12', '2026-11'] },
+    { name: 'Kasun Silva', phone: '0719876543', batch: '2028', paidMonths: ['2026-11'] },
+    { name: 'Nethmi Fernando', phone: '0765554444', batch: '7teen', paidMonths: [] }
+  ];
+  const slips = [
+    { id: 's1', month: '2026-12', amount: '3,000', status: 'approved' },
+    { id: 's2', month: '2026-11', amount: 'Rs. 2500', status: 'approved' },
+    { id: 's3', month: '2026-12', amount: '3000', status: 'pending' },
+    { id: 's4', month: '2026-12', amount: '1000', status: 'rejected' }
+  ];
+
+  const analytics = EconLogic.computeAdminAnalytics(students, slips, '2026-12');
+  assert.equal(analytics.totalStudents, 3);
+  assert.equal(analytics.paidCount, 1);
+  assert.equal(analytics.unpaidCount, 2);
+  assert.deepEqual(analytics.batchCounts, { '2028': 1, '2027': 1, '7teen': 1 });
+  assert.deepEqual(analytics.slipCounts, { pending: 1, approved: 2, rejected: 1, total: 4 });
+  assert.equal(analytics.approvedRevenue, 5500);
+  assert.equal(analytics.monthApprovedRevenue, 3000);
+
+  assert.equal(EconLogic.filterAdminStudents(students, { query: 'kasun' }).length, 1);
+  assert.equal(EconLogic.filterAdminStudents(students, { batch: '7teen' }).length, 1);
+  assert.equal(EconLogic.filterAdminStudents(students, { paidMonth: '2026-12', paidStatus: 'paid' }).length, 1);
+  assert.equal(EconLogic.filterAdminStudents(students, { paidMonth: '2026-12', paidStatus: 'unpaid' }).length, 2);
+
+  const waUrl = EconLogic.buildWhatsAppReminderUrl('077 123 4567', 'Amali', 'December 2026');
+  assert.ok(waUrl.startsWith('https://wa.me/94771234567?text='));
+  assert.ok(waUrl.includes(encodeURIComponent('December 2026')));
+  assert.equal(EconLogic.buildWhatsAppReminderUrl('bad', 'Test', 'Dec'), '');
+});
+
+test('sanitizePlannerState and buildStudyPlannerOverview calculate August 2027 pacing and marks-weighted priorities', () => {
+  const target = '2027-08-10T00:00:00+05:30';
+  const nowMs = Date.parse(target) - (70 * 86400 * 1000); // 10 weeks left
+  const planner = EconLogic.sanitizePlannerState({
+    weeklyHours: 15,
+    unitStatuses: { '1': 'revised', '2': 'in_progress' },
+    notes: 'Focus on elasticity graphs',
+    tasks: [{ id: 't1', text: 'Complete 2024 MCQ paper', done: false }]
+  });
+  assert.equal(planner.weeklyHours, 15);
+  assert.equal(planner.unitStatuses['1'], 'revised');
+  assert.equal(planner.unitStatuses['3'], 'not_started');
+  assert.equal(planner.tasks.length, 1);
+
+  const overview = EconLogic.buildStudyPlannerOverview(ECON_DATA.lessons, [12], planner, target, nowMs);
+  assert.equal(overview.daysLeft, 70);
+  assert.equal(overview.weeksLeft, 10);
+  assert.equal(overview.totalRemainingHours, 150);
+  assert.equal(overview.totalUnits, 12);
+  assert.equal(overview.completedCount, 1);
+  assert.equal(overview.remainingUnits, 11);
+  assert.equal(overview.recommendedUnitsPerWeek, 1.1);
+  assert.ok(overview.units[0].weightValue >= overview.units[1].weightValue);
+  const unit12 = overview.units.find((u) => u.id === 12);
+  assert.equal(unit12.status, 'mastered');
+  assert.equal(unit12.suggestedHours, 0);
+});
+
+test('sanitizeSiteSettings enforces HTTPS action URLs and trims fields safely', () => {
+  const bad = EconLogic.sanitizeSiteSettings({
+    notice: { enabled: true, title: 'Live Revision', message: 'Saturday 7 PM', tone: 'warning', actionLabel: 'Join', actionUrl: 'javascript:alert(1)' },
+    bankDetails: { bankName: 'BOC', accountNumber: '12345678' }
+  });
+  assert.equal(bad.notice.enabled, true);
+  assert.equal(bad.notice.tone, 'warning');
+  assert.equal(bad.notice.actionUrl, '');
+  assert.equal(bad.bankDetails.bankName, 'BOC');
+
+  const good = EconLogic.sanitizeSiteSettings({
+    notice: { enabled: true, title: 'Notice', actionUrl: 'https://econcampus.site/class', tone: 'invalid' }
+  });
+  assert.equal(good.notice.tone, 'info');
+  assert.equal(good.notice.actionUrl, 'https://econcampus.site/class');
+});
+
+const FLASHCARDS = require('./flashcards-data.js');
+
+test('ECON_FLASHCARDS contains 26 authentic Sinhala cards covering Units 1-12', () => {
+  assert.equal(FLASHCARDS.length, 26);
+  const unitSet = new Set();
+  const idSet = new Set();
+  let defs = 0;
+  let forms = 0;
+
+  FLASHCARDS.forEach((card) => {
+    assert.ok(/^[a-zA-Z0-9_-]{1,32}$/.test(card.id));
+    assert.ok(!idSet.has(card.id), 'Duplicate card ID: ' + card.id);
+    idSet.add(card.id);
+    assert.ok(card.lessonId >= 1 && card.lessonId <= 12);
+    unitSet.add(card.lessonId);
+    assert.ok(card.category === 'definition' || card.category === 'formula');
+    if (card.category === 'definition') defs += 1;
+    if (card.category === 'formula') forms += 1;
+    assert.ok(typeof card.frontSi === 'string' && card.frontSi.trim().length > 5);
+    assert.ok(typeof card.backSi === 'string' && card.backSi.trim().length > 5);
+    assert.ok(typeof card.hintEn === 'string' && card.hintEn.trim().length > 5);
+  });
+
+  assert.equal(unitSet.size, 12);
+  assert.ok(defs > 0 && forms > 0);
+});
+
+test('filterFlashcards, toggleMasteredFlashcard, and mergeStudentProgress handle flashcards deterministically', () => {
+  const all = EconLogic.filterFlashcards(FLASHCARDS, 'all', 'all');
+  assert.equal(all.length, 26);
+
+  const unit2Formulas = EconLogic.filterFlashcards(FLASHCARDS, 2, 'formula');
+  assert.equal(unit2Formulas.length, 3);
+  assert.ok(unit2Formulas.every((c) => c.lessonId === 2 && c.category === 'formula'));
+
+  const initial = ['fc-1-1'];
+  const added = EconLogic.toggleMasteredFlashcard(initial, 'fc-2-2');
+  assert.deepEqual(initial, ['fc-1-1']);
+  assert.deepEqual(added, ['fc-1-1', 'fc-2-2']);
+
+  const removed = EconLogic.toggleMasteredFlashcard(added, 'fc-1-1');
+  assert.deepEqual(removed, ['fc-2-2']);
+
+  const merged = EconLogic.mergeStudentProgress(
+    { masteredFlashcards: ['fc-1-1', 'bad id!'] },
+    { masteredFlashcards: ['fc-1-1', 'fc-2-2'] }
+  );
+  assert.deepEqual(merged.masteredFlashcards, ['fc-1-1', 'fc-2-2']);
+});
+
+test('sanitizeTimetableOverrides and applyTimetableOverrides validate HTTPS zoom links and preserve baseline fallback', () => {
+  const base = ECON_DATA.campusDetails.classDetails.batches;
+  const clean = EconLogic.sanitizeTimetableOverrides({
+    batches: [
+      {
+        id: '2028',
+        batchTitle: '2028 Special Revision',
+        zoomUrl: 'https://zoom.us/j/123456789',
+        sections: [{ title: 'Live Classes', bulleted: true, items: ['Saturday 8.00 AM'] }]
+      },
+      {
+        id: '2027',
+        batchTitle: '2027 Theory',
+        zoomUrl: 'javascript:alert(1)',
+        sections: []
+      },
+      {
+        id: 'invalid-batch',
+        batchTitle: 'Ignored',
+        zoomUrl: 'https://zoom.us/j/999',
+        sections: [{ title: 'X', items: ['Y'] }]
+      }
+    ]
+  });
+
+  assert.equal(clean.batches.length, 2);
+  assert.equal(clean.batches[0].zoomUrl, 'https://zoom.us/j/123456789');
+  assert.equal(clean.batches[1].zoomUrl, '');
+
+  const merged = EconLogic.applyTimetableOverrides(base, clean);
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].batchTitle, '2028 Special Revision');
+  assert.equal(merged[0].zoomUrl, 'https://zoom.us/j/123456789');
+  assert.deepEqual(merged[0].sections[0].items, ['Saturday 8.00 AM']);
+  // 2027 had empty override sections so it falls back to baseline sections
+  assert.deepEqual(merged[1].sections, base[1].sections);
+  assert.equal(merged[1].zoomUrl, '');
+  // 7teen untouched
+  assert.equal(merged[2].batchTitle, base[2].batchTitle);
+  assert.equal(merged[2].zoomUrl, '');
+});
+
+test('computeMarketEquilibrium computes baseline equilibrium, tax incidence, and DWL', () => {
+  const base = EconLogic.computeMarketEquilibrium({
+    demandIntercept: 120,
+    demandSlope: 1,
+    supplyIntercept: 20,
+    supplySlope: 1,
+    specificTax: 0
+  });
+  assert.equal(base.p0, 70);
+  assert.equal(base.q0, 50);
+  assert.equal(base.taxRevenue, 0);
+  assert.equal(base.dwl, 0);
+  assert.equal(base.consumerSurplus, 1250);
+  assert.equal(base.producerSurplus, 1250);
+
+  // Equal slopes -> 50/50 tax split
+  const evenTax = EconLogic.computeMarketEquilibrium({
+    demandIntercept: 120,
+    demandSlope: 1,
+    supplyIntercept: 20,
+    supplySlope: 1,
+    specificTax: 20
+  });
+  assert.equal(evenTax.qTax, 40);
+  assert.equal(evenTax.pb, 80);
+  assert.equal(evenTax.ps, 60);
+  assert.equal(evenTax.taxRevenue, 800);
+  assert.equal(evenTax.consumerBurdenPct, 50);
+  assert.equal(evenTax.producerBurdenPct, 50);
+  assert.equal(evenTax.dwl, 100);
+
+  // Steeper (more inelastic) demand -> consumers bear larger share
+  const inelastic = EconLogic.computeMarketEquilibrium({
+    demandIntercept: 160,
+    demandSlope: 2.5,
+    supplyIntercept: 20,
+    supplySlope: 0.5,
+    specificTax: 24
+  });
+  assert.ok(inelastic.consumerBurdenPct > 70, 'Consumers should bear majority of tax under inelastic demand');
+  assert.equal(inelastic.consumerBurdenPct + inelastic.producerBurdenPct, 100);
+
+  // Prohibitive tax -> corner solution
+  const corner = EconLogic.computeMarketEquilibrium({
+    demandIntercept: 100,
+    demandSlope: 1,
+    supplyIntercept: 40,
+    supplySlope: 1,
+    specificTax: 70
+  });
+  assert.equal(corner.isCornerSolution, true);
+  assert.equal(corner.qTax, 0);
+  assert.equal(corner.taxRevenue, 0);
+  assert.ok(corner.dwl > 0);
+});
+
+test('recordStudyActivityDay and computeStudyStreak track streaks and last 7 days', () => {
+  let days = [];
+  days = EconLogic.recordStudyActivityDay(days, '2026-12-27');
+  days = EconLogic.recordStudyActivityDay(days, '2026-12-28');
+  days = EconLogic.recordStudyActivityDay(days, '2026-12-28'); // deduplicate
+  days = EconLogic.recordStudyActivityDay(days, '2026-12-30');
+  assert.deepEqual(days, ['2026-12-30', '2026-12-28', '2026-12-27']);
+
+  const s1 = EconLogic.computeStudyStreak(days, '2026-12-30');
+  assert.equal(s1.currentStreak, 1);
+  assert.equal(s1.longestStreak, 2);
+  assert.equal(s1.activeLast7Days, 3);
+  assert.equal(s1.studiedToday, true);
+  assert.equal(s1.last7Dates.length, 7);
+
+  // Yesterday keeps active streak intact
+  const s2 = EconLogic.computeStudyStreak(['2026-12-29', '2026-12-28', '2026-12-27'], '2026-12-30');
+  assert.equal(s2.currentStreak, 3);
+  assert.equal(s2.studiedToday, false);
+});
+
+test('getNextRecommendedLesson picks highest exam weight unfinished unit', () => {
+  const sample = [
+    { id: 1, code: '01', examInfo: { totalMarks: 10, mcqs: 4 } },
+    { id: 2, code: '02', examInfo: { totalMarks: 34, mcqs: 10 } },
+    { id: 3, code: '03', examInfo: { totalMarks: 22, mcqs: 6 } }
+  ];
+  assert.equal(EconLogic.getNextRecommendedLesson(sample, []).id, 2);
+  assert.equal(EconLogic.getNextRecommendedLesson(sample, [2]).id, 3);
+  assert.equal(EconLogic.getNextRecommendedLesson(sample, [1, 2, 3]), null);
+});
+
+test('filterRecordings filters by month, batch, lesson unit, and search text', () => {
+  const list = [
+    { id: 'r1', month: '2026-12', batch: '2028', recordedDate: '2026-12-05', title: 'Unit 02 Demand Curves', description: 'Elasticity formulas' },
+    { id: 'r2', month: '2026-12', batch: '2027', recordedDate: '2026-12-10', title: 'Lesson 03 Market Failure', description: 'Specific taxes and DWL' },
+    { id: 'r3', month: '2026-11', batch: 'all', recordedDate: '2026-11-18', title: 'Unit 05 Banking System', description: 'Central Bank tools', lessonId: 5 }
+  ];
+
+  assert.equal(EconLogic.filterRecordings(list, { month: '2026-12', batch: 'all', lessonId: 'all', query: '' }).length, 2);
+  assert.deepEqual(
+    EconLogic.filterRecordings(list, { month: 'all', batch: 'all', lessonId: '2', query: '' }).map((r) => r.id),
+    ['r1']
+  );
+  assert.deepEqual(
+    EconLogic.filterRecordings(list, { month: 'all', batch: 'all', lessonId: '5', query: 'central' }).map((r) => r.id),
+    ['r3']
+  );
+  assert.deepEqual(
+    EconLogic.filterRecordings(list, { month: 'all', batch: '2027', lessonId: 'all', query: 'tax' }).map((r) => r.id),
+    ['r2']
+  );
+});
+
+test('timestamp bookmark parsing, formatting, CRUD, and YouTube seek URL building work safely', () => {
+  assert.equal(EconLogic.parseTimestampToSeconds('1:05:30'), 3930);
+  assert.equal(EconLogic.parseTimestampToSeconds('12:45'), 765);
+  assert.equal(EconLogic.parseTimestampToSeconds('90'), 90);
+  assert.equal(EconLogic.parseTimestampToSeconds('2:75'), null);
+  assert.equal(EconLogic.parseTimestampToSeconds('abc'), null);
+
+  assert.equal(EconLogic.formatTimestampLabel(3930), '1:05:30');
+  assert.equal(EconLogic.formatTimestampLabel(765), '12:45');
+  assert.equal(EconLogic.formatTimestampLabel(0), '00:00');
+
+  let bms = {};
+  bms = EconLogic.addRecordingBookmark(bms, 'rec-1', { id: 'b2', seconds: 900, label: 'Tax example' });
+  bms = EconLogic.addRecordingBookmark(bms, 'rec-1', { id: 'b1', seconds: 120, label: 'Intro curve' });
+  assert.deepEqual(bms['rec-1'].map((b) => b.id), ['b1', 'b2']);
+
+  bms = EconLogic.removeRecordingBookmark(bms, 'rec-1', 'b1');
+  assert.equal(bms['rec-1'].length, 1);
+  bms = EconLogic.removeRecordingBookmark(bms, 'rec-1', 'b2');
+  assert.equal(bms['rec-1'], undefined);
+
+  assert.equal(
+    EconLogic.buildTimestampedVideoUrl('https://www.youtube.com/embed/abc123?rel=0', 765),
+    'https://www.youtube.com/embed/abc123?rel=0&start=765&autoplay=1'
+  );
+  assert.equal(EconLogic.buildTimestampedVideoUrl('javascript:alert(1)', 60), '');
+});
+
+test('updateMissedQuestions and computeWeakUnitsFromAttempts track weak areas and clear fixed questions', () => {
+  const qs = [
+    { id: 1, lessonId: 1, correctIndex: 1 },
+    { id: 2, lessonId: 2, correctIndex: 2 },
+    { id: 3, lessonId: 2, correctIndex: 0 }
+  ];
+  let missed = EconLogic.updateMissedQuestions([], qs, { 1: 0, 2: 2, 3: 4 });
+  assert.deepEqual(missed, [1, 3]);
+
+  // Answering Q1 correctly removes it from missed pool
+  missed = EconLogic.updateMissedQuestions(missed, [qs[0]], { 1: 1 });
+  assert.deepEqual(missed, [3]);
+
+  const weak = EconLogic.computeWeakUnitsFromAttempts(
+    [{ mode: 'lesson-drill', lessonId: 2, percentage: 50 }],
+    [2, 3],
+    qs,
+    [{ id: 1, code: 'LESSON 01', titleSi: 'Intro' }, { id: 2, code: 'LESSON 02', titleSi: 'Demand' }]
+  );
+  assert.equal(weak.length, 1);
+  assert.equal(weak[0].lessonId, 2);
+  assert.equal(weak[0].missedCount, 2);
+  assert.equal(weak[0].latestPct, 50);
+});
+

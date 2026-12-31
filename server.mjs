@@ -19,6 +19,7 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -26,7 +27,9 @@ const PUBLIC_FILES = new Set([
   path.resolve(__dirname, 'index.html'),
   path.resolve(__dirname, 'google13c51b32e2aa42d0.html'),
   path.resolve(__dirname, 'ads.txt'),
-  path.resolve(__dirname, 'favicon.ico')
+  path.resolve(__dirname, 'favicon.ico'),
+  path.resolve(__dirname, 'manifest.webmanifest'),
+  path.resolve(__dirname, 'sw.js')
 ]);
 
 const PUBLIC_DIRS = [
@@ -167,7 +170,10 @@ const server = http.createServer((req, res) => {
         res.end('Internal server error');
         return;
       }
-      res.writeHead(200, { 'Content-Type': contentType, ...securityHeaders });
+      const extraHeaders = path.basename(resolvedPath) === 'sw.js'
+        ? { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Service-Worker-Allowed': '/' }
+        : (ext === '.webmanifest' ? { 'Cache-Control': 'public, max-age=3600' } : {});
+      res.writeHead(200, { 'Content-Type': contentType, ...securityHeaders, ...extraHeaders });
       res.end(data);
     });
   });

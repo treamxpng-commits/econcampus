@@ -1,0 +1,48 @@
+{
+  "id": "/",
+  "name": "ECON CAMPUS — A/L Economics",
+  "short_name": "EconCampus",
+  "description": "Sinhala-medium G.C.E. Advanced Level Economics learning hub with lessons, flashcards, 50-MCQ self exams, study planner, and class recordings.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0B1020",
+  "background_color": "#0B1020",
+  "lang": "si",
+  "categories": ["education"],
+  "icons": [
+    {
+      "src": "/public/assets/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/public/assets/favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "50-MCQ Self Exam",
+      "short_name": "Self Exam",
+      "url": "/#self-exams",
+      "icons": [{ "src": "/public/assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Flashcards",
+      "short_name": "Flashcards",
+      "url": "/#flashcards",
+      "icons": [{ "src": "/public/assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Study Planner",
+      "short_name": "Planner",
+      "url": "/#study-planner",
+      "icons": [{ "src": "/public/assets/favicon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
