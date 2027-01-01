@@ -877,3 +877,70 @@ test('updateMissedQuestions and computeWeakUnitsFromAttempts track weak areas an
   assert.equal(weak[0].latestPct, 50);
 });
 
+test('mergeStudentProgress merges studyDays, missedQuestionIds, and recordingBookmarks', () => {
+  const merged = EconLogic.mergeStudentProgress(
+    {
+      completedIds: [1],
+      studyDays: ['2026-12-30', '2026-12-28'],
+      missedQuestionIds: [4, 7],
+      recordingBookmarks: {
+        'rec-1': [{ id: 'b1', seconds: 120, label: 'Intro' }]
+      }
+    },
+    {
+      completedIds: [2],
+      studyDays: ['2026-12-31', '2026-12-30', 'bad-date'],
+      missedQuestionIds: [7, 12],
+      recordingBookmarks: {
+        'rec-1': [{ id: 'b2', seconds: 45, label: 'Definition' }],
+        'rec-2': [{ id: 'b3', seconds: 300, label: 'Elasticity' }]
+      }
+    }
+  );
+  assert.deepEqual(merged.studyDays, ['2026-12-31', '2026-12-30', '2026-12-28']);
+  assert.deepEqual(merged.missedQuestionIds, [4, 7, 12]);
+  assert.deepEqual(merged.recordingBookmarks['rec-1'].map((b) => b.id), ['b2', 'b1']);
+  assert.equal(merged.recordingBookmarks['rec-2'].length, 1);
+});
+
+test('filterEssayOutlines filters Part II outlines by unit and query text', () => {
+  const items = [
+    { id: 'eq-1', lessonId: 1, code: 'UNIT 01', type: 'Essay', titleEn: 'PPC Analysis', promptSi: 'නිෂ්පාදන හැකියාවන්', cue: 'concave PPC', points: ['scarcity'] },
+    { id: 'eq-3', lessonId: 3, code: 'UNIT 03', type: 'Essay', titleEn: 'Specific Tax Incidence', promptSi: 'ඒකක බද්ද', cue: 'DWL triangle', points: ['burden'] }
+  ];
+  assert.equal(EconLogic.filterEssayOutlines(items, 'all', '').length, 2);
+  assert.deepEqual(EconLogic.filterEssayOutlines(items, '3', '').map((x) => x.id), ['eq-3']);
+  assert.deepEqual(EconLogic.filterEssayOutlines(items, 'all', 'scarcity').map((x) => x.id), ['eq-1']);
+});
+
+test('toDirectDownloadUrl converts Google Drive files to direct downloads and rejects unsafe URLs', () => {
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://drive.google.com/file/d/13M9A8EIO2YoMpe5M6VA4CPCeYJoqAX2p/view'),
+    'https://drive.google.com/uc?export=download&id=13M9A8EIO2YoMpe5M6VA4CPCeYJoqAX2p'
+  );
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://drive.google.com/file/d/abc123_XY/preview?usp=sharing'),
+    'https://drive.google.com/uc?export=download&id=abc123_XY'
+  );
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://drive.google.com/open?id=xyz987'),
+    'https://drive.google.com/uc?export=download&id=xyz987'
+  );
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://drive.google.com/drive/folders/1Vdb6ORpDmH1e4iE5zAJMQTZNM8g0ctDq?usp=sharing'),
+    'https://drive.google.com/drive/folders/1Vdb6ORpDmH1e4iE5zAJMQTZNM8g0ctDq'
+  );
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://docs.google.com/forms/d/e/1FAIpQL/viewform'),
+    null
+  );
+  assert.equal(
+    EconLogic.toDirectDownloadUrl('https://example.com/notes/unit-01.pdf'),
+    'https://example.com/notes/unit-01.pdf'
+  );
+  assert.equal(EconLogic.toDirectDownloadUrl('javascript:alert(1)'), null);
+  assert.equal(EconLogic.toDirectDownloadUrl('http://drive.google.com/file/d/abc/view'), null);
+});
+
+
+

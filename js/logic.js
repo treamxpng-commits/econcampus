@@ -52,6 +52,40 @@
   }
 
   /**
+   * Converts a Google Drive share/view/preview URL or HTTPS document URL into a direct download URL.
+   * Folders return their clean HTTPS folder URL (Drive cannot single-click download folders).
+   * Google Forms return null because they are interactive quizzes, not downloadable files.
+   * @param {string|null} url
+   * @returns {string|null}
+   */
+  function toDirectDownloadUrl(url) {
+    if (!url || typeof url !== 'string') return null;
+    var trimmed = url.trim();
+    if (!/^https:\/\//i.test(trimmed)) return null;
+
+    if (/docs\.google\.com\/forms\//i.test(trimmed)) {
+      return null;
+    }
+
+    var folderMatch = trimmed.match(/drive\.google\.com\/drive\/folders\/([a-zA-Z0-9_-]+)/i);
+    if (folderMatch) {
+      return 'https://drive.google.com/drive/folders/' + folderMatch[1];
+    }
+
+    var fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+    if (fileMatch) {
+      return 'https://drive.google.com/uc?export=download&id=' + fileMatch[1];
+    }
+
+    var idMatch = trimmed.match(/drive\.google\.com\/(?:open|uc)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+    if (idMatch) {
+      return 'https://drive.google.com/uc?export=download&id=' + idMatch[1];
+    }
+
+    return validateHttpsUrl(trimmed);
+  }
+
+  /**
    * Filters lessons by search query and filter tab.
    * @param {Array} lessons
    * @param {string} query
@@ -797,12 +831,77 @@
     pushMastered(local.masteredFlashcards);
     pushMastered(server.masteredFlashcards);
 
+    var studyDays = [];
+    var daySet = {};
+    var datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    var pushDays = function (arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (d) {
+        if (typeof d === 'string' && datePattern.test(d) && !daySet[d]) {
+          daySet[d] = true;
+          studyDays.push(d);
+        }
+      });
+    };
+    pushDays(local.studyDays);
+    pushDays(server.studyDays);
+    studyDays.sort(function (a, b) { return b.localeCompare(a); });
+
+    var missedSet = {};
+    var missedQuestionIds = [];
+    var pushMissed = function (arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (id) {
+        var key = String(id);
+        if (!key || missedSet[key]) return;
+        var num = Number(id);
+        if (Number.isFinite(num) && num > 0 && num <= 500) {
+          missedSet[key] = true;
+          missedQuestionIds.push(Math.floor(num));
+        }
+      });
+    };
+    pushMissed(local.missedQuestionIds);
+    pushMissed(server.missedQuestionIds);
+
+    var mergedBookmarks = {};
+    var mergeBookmarksMap = function (srcMap) {
+      if (!srcMap || typeof srcMap !== 'object' || Array.isArray(srcMap)) return;
+      Object.keys(srcMap).forEach(function (recId) {
+        var cleanRec = String(recId || '').trim();
+        if (!cleanRec || !Array.isArray(srcMap[recId])) return;
+        if (!mergedBookmarks[cleanRec]) mergedBookmarks[cleanRec] = [];
+        var seenBm = {};
+        mergedBookmarks[cleanRec].forEach(function (b) { seenBm[String(b.id)] = true; });
+        srcMap[recId].forEach(function (bm) {
+          if (!bm || typeof bm !== 'object') return;
+          var bmId = String(bm.id || '').trim();
+          var sec = parseTimestampToSeconds(bm.seconds);
+          if (!bmId || sec === null || seenBm[bmId]) return;
+          seenBm[bmId] = true;
+          mergedBookmarks[cleanRec].push({
+            id: bmId.slice(0, 48),
+            seconds: sec,
+            label: String(bm.label || 'Bookmark').trim().slice(0, 80) || 'Bookmark',
+            createdAt: typeof bm.createdAt === 'string' ? bm.createdAt.slice(0, 40) : ''
+          });
+        });
+        mergedBookmarks[cleanRec].sort(function (a, b) { return (a.seconds || 0) - (b.seconds || 0); });
+        mergedBookmarks[cleanRec] = mergedBookmarks[cleanRec].slice(0, 30);
+      });
+    };
+    mergeBookmarksMap(local.recordingBookmarks);
+    mergeBookmarksMap(server.recordingBookmarks);
+
     return {
       completedIds: completedIds,
       recent: recent.slice(0, 6),
       mcqAttempts: attempts.slice(0, 10),
       planner: mergedPlanner || sanitizePlannerState(null),
-      masteredFlashcards: masteredFlashcards.slice(0, 100)
+      masteredFlashcards: masteredFlashcards.slice(0, 100),
+      studyDays: studyDays.slice(0, 90),
+      missedQuestionIds: missedQuestionIds.slice(0, 200),
+      recordingBookmarks: mergedBookmarks
     };
   }
 
@@ -1776,8 +1875,34 @@
       .slice(0, 5);
   }
 
+  /**
+   * Filters Part II essay & structured question outlines by lesson unit and search text.
+   */
+  function filterEssayOutlines(outlines, lessonId, query) {
+    if (!Array.isArray(outlines)) return [];
+    var unitNum = lessonId && lessonId !== 'all' ? Number(lessonId) : null;
+    var q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    return outlines.filter(function (item) {
+      if (!item) return false;
+      if (unitNum && Number.isFinite(unitNum) && Number(item.lessonId) !== unitNum) return false;
+      if (q) {
+        var hay = [
+          item.code || '',
+          item.titleEn || '',
+          item.promptSi || '',
+          item.type || '',
+          item.cue || '',
+          Array.isArray(item.points) ? item.points.join(' ') : ''
+        ].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
   var EconLogic = {
     toEmbedInfo: toEmbedInfo,
+    toDirectDownloadUrl: toDirectDownloadUrl,
     filterLessons: filterLessons,
     computeStats: computeStats,
     toggleCompletedLesson: toggleCompletedLesson,
@@ -1827,7 +1952,8 @@
     removeRecordingBookmark: removeRecordingBookmark,
     buildTimestampedVideoUrl: buildTimestampedVideoUrl,
     updateMissedQuestions: updateMissedQuestions,
-    computeWeakUnitsFromAttempts: computeWeakUnitsFromAttempts
+    computeWeakUnitsFromAttempts: computeWeakUnitsFromAttempts,
+    filterEssayOutlines: filterEssayOutlines
   };
 
   if (typeof module !== 'undefined' && module.exports) {

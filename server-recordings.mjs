@@ -779,12 +779,73 @@ function sanitizeStudentProgress(raw) {
   }
   const masteredFlashcards = Array.from(masteredSet);
 
+  const studyDaysSet = new Set();
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (Array.isArray(input.studyDays)) {
+    for (const day of input.studyDays) {
+      if (typeof day === 'string' && dateRe.test(day.trim())) {
+        studyDaysSet.add(day.trim());
+        if (studyDaysSet.size >= 90) break;
+      }
+    }
+  }
+  const studyDays = Array.from(studyDaysSet).sort((a, b) => b.localeCompare(a));
+
+  const missedSet = new Set();
+  if (Array.isArray(input.missedQuestionIds)) {
+    for (const qid of input.missedQuestionIds) {
+      const n = Math.floor(Number(qid));
+      if (Number.isFinite(n) && n >= 1 && n <= 500) {
+        missedSet.add(n);
+        if (missedSet.size >= 200) break;
+      }
+    }
+  }
+  const missedQuestionIds = Array.from(missedSet);
+
+  const recordingBookmarks = {};
+  if (input.recordingBookmarks && typeof input.recordingBookmarks === 'object' && !Array.isArray(input.recordingBookmarks)) {
+    const recKeys = Object.keys(input.recordingBookmarks).slice(0, 60);
+    for (const recKey of recKeys) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(recKey)) continue;
+      const rawList = input.recordingBookmarks[recKey];
+      if (!Array.isArray(rawList)) continue;
+      const cleanList = [];
+      const seenBm = new Set();
+      for (const bm of rawList) {
+        if (!bm || typeof bm !== 'object') continue;
+        const bmId = typeof bm.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(bm.id.trim())
+          ? bm.id.trim()
+          : `bm-${cleanList.length + 1}`;
+        if (seenBm.has(bmId)) continue;
+        const sec = Math.floor(Number(bm.seconds));
+        if (!Number.isFinite(sec) || sec < 0 || sec > 86400) continue;
+        const label = typeof bm.label === 'string' ? bm.label.trim().slice(0, 80) : '';
+        seenBm.add(bmId);
+        cleanList.push({
+          id: bmId,
+          seconds: sec,
+          label: label || 'Bookmark',
+          createdAt: typeof bm.createdAt === 'string' ? bm.createdAt.slice(0, 40) : ''
+        });
+        if (cleanList.length >= 30) break;
+      }
+      if (cleanList.length > 0) {
+        cleanList.sort((a, b) => a.seconds - b.seconds);
+        recordingBookmarks[recKey] = cleanList;
+      }
+    }
+  }
+
   return {
     completedIds,
     recent,
     mcqAttempts,
     planner,
     masteredFlashcards,
+    studyDays,
+    missedQuestionIds,
+    recordingBookmarks,
     updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : new Date().toISOString()
   };
 }
@@ -1768,6 +1829,9 @@ export function createRecordingsService(baseDir, options = {}) {
           mcqAttempts: body.mcqAttempts,
           planner: body.planner,
           masteredFlashcards: body.masteredFlashcards,
+          studyDays: body.studyDays,
+          missedQuestionIds: body.missedQuestionIds,
+          recordingBookmarks: body.recordingBookmarks,
           updatedAt: new Date().toISOString()
         });
         student.progress = cleanProgress;

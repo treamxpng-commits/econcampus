@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'econcampus-v4';
+const CACHE_VERSION = 'econcampus-v6';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -10,6 +10,7 @@ const PRECACHE_URLS = [
   '/js/data.js',
   '/js/mcq-bank.js',
   '/js/flashcards-data.js',
+  '/js/essay-guide-data.js',
   '/js/logic.js',
   '/js/storage.js',
   '/js/ads.js',

@@ -4,6 +4,7 @@
   var DATA = root.ECON_DATA;
   var MCQ_BANK = root.ECON_MCQ_BANK || [];
   var FLASHCARDS = root.ECON_FLASHCARDS || [];
+  var ESSAY_GUIDE = root.ECON_ESSAY_GUIDE || { commandWords: [], blueprintSteps: [], checklistItems: [], modelOutlines: [] };
   var LOGIC = root.EconLogic;
   var STORAGE = root.EconStorage;
   var ADS = root.ECON_ADS;
@@ -207,6 +208,15 @@
     flipped: false
   };
 
+  var essayGuideState = {
+    lessonId: 'all',
+    query: '',
+    checkedIds: []
+  };
+
+  var graphLabExportMsg = '';
+  var graphLabExportTimer = null;
+
   function getFilteredFlashcards() {
     var rawFiltered = LOGIC && typeof LOGIC.filterFlashcards === 'function'
       ? LOGIC.filterFlashcards(FLASHCARDS, flashcardUiState.lessonId, flashcardUiState.category)
@@ -332,7 +342,10 @@
           recent: state.recent,
           mcqAttempts: state.mcqAttempts,
           planner: state.planner,
-          masteredFlashcards: state.masteredFlashcards
+          masteredFlashcards: state.masteredFlashcards,
+          studyDays: state.studyDays,
+          missedQuestionIds: state.missedQuestionIds,
+          recordingBookmarks: state.recordingBookmarks
         })
       }).catch(function () {
         // Fail silently when offline; localStorage still holds state
@@ -351,7 +364,10 @@
             recent: state.recent,
             mcqAttempts: state.mcqAttempts,
             planner: state.planner,
-            masteredFlashcards: state.masteredFlashcards
+            masteredFlashcards: state.masteredFlashcards,
+            studyDays: state.studyDays,
+            missedQuestionIds: state.missedQuestionIds,
+            recordingBookmarks: state.recordingBookmarks
           },
           data.progress
         );
@@ -359,12 +375,18 @@
           || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(state.mcqAttempts)
           || JSON.stringify(merged.recent) !== JSON.stringify(state.recent)
           || JSON.stringify(merged.planner) !== JSON.stringify(state.planner)
-          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(state.masteredFlashcards);
+          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(state.masteredFlashcards)
+          || JSON.stringify(merged.studyDays) !== JSON.stringify(state.studyDays)
+          || JSON.stringify(merged.missedQuestionIds) !== JSON.stringify(state.missedQuestionIds)
+          || JSON.stringify(merged.recordingBookmarks) !== JSON.stringify(state.recordingBookmarks);
         state.completedIds = merged.completedIds;
         state.recent = merged.recent;
         state.mcqAttempts = merged.mcqAttempts;
         state.planner = merged.planner;
         state.masteredFlashcards = merged.masteredFlashcards;
+        state.studyDays = merged.studyDays;
+        state.missedQuestionIds = merged.missedQuestionIds;
+        state.recordingBookmarks = merged.recordingBookmarks;
         persistLocalState();
         if (changed) {
           render();
@@ -372,7 +394,10 @@
         var serverDiff = JSON.stringify(merged.completedIds) !== JSON.stringify(data.progress.completedIds || [])
           || JSON.stringify(merged.mcqAttempts) !== JSON.stringify(data.progress.mcqAttempts || [])
           || JSON.stringify(merged.planner) !== JSON.stringify(data.progress.planner || {})
-          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(data.progress.masteredFlashcards || []);
+          || JSON.stringify(merged.masteredFlashcards) !== JSON.stringify(data.progress.masteredFlashcards || [])
+          || JSON.stringify(merged.studyDays) !== JSON.stringify(data.progress.studyDays || [])
+          || JSON.stringify(merged.missedQuestionIds) !== JSON.stringify(data.progress.missedQuestionIds || [])
+          || JSON.stringify(merged.recordingBookmarks) !== JSON.stringify(data.progress.recordingBookmarks || {});
         if (serverDiff) {
           syncProgressToServer();
         }
@@ -475,6 +500,10 @@
     'graph-lab': {
       title: 'Graph Lab',
       subtitle: 'Interactive Supply, Demand, Specific Tax & Deadweight Loss Visualizer'
+    },
+    'essay-guide': {
+      title: 'Part II Essay Guide',
+      subtitle: 'Command words, 20-mark blueprint, self-review checklist & model outlines (Units 01–12)'
     },
     'reading-books': {
       title: 'Reading Books',
@@ -639,6 +668,32 @@
     return parts.join(' · ');
   }
 
+  function recordResourceActivity(lessonId, kicker, url) {
+    if (!lessonId) return;
+    var lesson = DATA.lessons.find(function (l) { return l.id === lessonId; });
+    if (!lesson) return;
+    state.recent = LOGIC.recordRecentActivity(state.recent, {
+      lessonId: lesson.id,
+      lessonCode: lesson.code,
+      titleSi: lesson.titleSi,
+      resourceLabel: kicker,
+      url: url
+    }, 6);
+    persistLocalState();
+    syncProgressToServer();
+  }
+
+  function getDirectDownloadHref(url) {
+    if (LOGIC && typeof LOGIC.toDirectDownloadUrl === 'function') {
+      return LOGIC.toDirectDownloadUrl(url) || '';
+    }
+    return url || '';
+  }
+
+  function isDriveFolderUrl(url) {
+    return typeof url === 'string' && /drive\.google\.com\/drive\/folders\//i.test(url);
+  }
+
   function openResourcePreview(title, kicker, url, lessonId) {
     var embedInfo = LOGIC.toEmbedInfo(url);
     if (!embedInfo.embedUrl) {
@@ -646,23 +701,7 @@
     }
 
     if (lessonId) {
-      var lesson = DATA.lessons.find(function (l) { return l.id === lessonId; });
-      if (lesson) {
-        state.recent = LOGIC.recordRecentActivity(state.recent, {
-          lessonId: lesson.id,
-          lessonCode: lesson.code,
-          titleSi: lesson.titleSi,
-          resourceLabel: kicker,
-          url: url
-        }, 6);
-        STORAGE.saveState({
-          completedIds: state.completedIds,
-          recent: state.recent,
-          theme: state.theme,
-          mcqAttempts: state.mcqAttempts
-        });
-        syncProgressToServer();
-      }
+      recordResourceActivity(lessonId, kicker, url);
     }
 
     var modal = document.getElementById('preview-modal');
@@ -1459,10 +1498,10 @@
                 '<span class="studio-dock-title">12 Lessons</span>' +
                 '<span class="studio-dock-meta">Units 01 – 12 <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
               '</button>' +
-              '<button type="button" class="studio-dock-item" data-preview-syllabus="1">' +
+              '<a class="studio-dock-item" href="' + escapeHtml(getDirectDownloadHref(DATA.fullSyllabus.url)) + '" target="_blank" rel="noopener noreferrer">' +
                 '<span class="studio-dock-title">Full Syllabus</span>' +
-                '<span class="studio-dock-meta">Official PDF <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
-              '</button>' +
+                '<span class="studio-dock-meta">Download PDF <span class="studio-dock-arrow" aria-hidden="true">↓</span></span>' +
+              '</a>' +
               '<button type="button" class="studio-dock-item" data-nav-section="class-details">' +
                 '<span class="studio-dock-title">Zoom Timetable</span>' +
                 '<span class="studio-dock-meta">Class schedule <span class="studio-dock-arrow" aria-hidden="true">→</span></span>' +
@@ -1753,9 +1792,9 @@
     ];
 
     var directoryRowsHtml = '<div class="row-list">' + directoryItems.map(function (item) {
-      var btnAttr = item.action === 'preview-syllabus'
-        ? 'data-preview-syllabus="1"'
-        : 'data-nav-section="' + item.section + '"';
+      var actionControl = item.action === 'preview-syllabus'
+        ? '<a href="' + escapeHtml(getDirectDownloadHref(DATA.fullSyllabus.url)) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Download PDF</a>'
+        : '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="' + item.section + '">Open</button>';
       return (
         '<div class="list-row">' +
           '<div class="list-row-left">' +
@@ -1769,7 +1808,7 @@
           '</div>' +
           '<div class="list-row-actions">' +
             '<span class="meta-tag">' + escapeHtml(item.meta) + '</span>' +
-            '<button type="button" class="btn btn-secondary btn-sm" ' + btnAttr + '>Open</button>' +
+            actionControl +
           '</div>' +
         '</div>'
       );
@@ -1939,14 +1978,17 @@
           var resVisual = RESOURCE_VISUALS[key] || RESOURCE_VISUALS.readingBook;
           var displayLabel = key === 'mcqAnswers' ? 'MCQ & Answers' : item.label;
           if (item.status === 'available' && item.url) {
+            var isFolder = isDriveFolderUrl(item.url);
+            var dlHref = getDirectDownloadHref(item.url) || item.url;
+            var metaLabel = isFolder ? 'Open Folder ↗' : 'Download ↓';
             return (
-              '<button type="button" class="resource-action ' + resVisual.tone + '" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(lesson.code + ' — ' + item.label) + '" data-preview-kicker="' + escapeHtml(item.label) + '" data-lesson-id="' + lesson.id + '">' +
+              '<a href="' + escapeHtml(dlHref) + '" target="_blank" rel="noopener noreferrer" class="resource-action ' + resVisual.tone + '" data-track-download="1" data-lesson-id="' + lesson.id + '" data-resource-label="' + escapeHtml(item.label) + '" data-resource-url="' + escapeHtml(item.url) + '">' +
                 '<span class="res-action-left">' +
                   '<span class="res-icon-badge ' + resVisual.tone + '" aria-hidden="true">' + resVisual.svg + '</span>' +
                   '<span>' + escapeHtml(displayLabel) + '</span>' +
                 '</span>' +
-                '<span class="resource-action-meta">' + escapeHtml(item.note || 'Open PDF') + '</span>' +
-              '</button>'
+                '<span class="resource-action-meta">' + escapeHtml(metaLabel) + '</span>' +
+              '</a>'
             );
           }
           return (
@@ -2032,11 +2074,13 @@
       var actionCell = '';
 
       if (res && res.status === 'available' && res.url) {
+        var resIsFolder = isDriveFolderUrl(res.url);
+        var resDlHref = getDirectDownloadHref(res.url) || res.url;
+        var primaryLabel = resIsFolder ? 'Open Folder ↗' : 'Download PDF ↓';
         statusCell = '<span class="status-text is-emerald">Available</span>';
         actionCell = (
           '<div class="list-row-actions">' +
-            '<button type="button" class="btn btn-primary btn-sm" data-preview-url="' + escapeHtml(res.url) + '" data-preview-title="' + escapeHtml(row.lessonCode + ' — ' + res.label) + '" data-preview-kicker="' + escapeHtml(res.label) + '" data-lesson-id="' + row.lessonId + '">Preview</button>' +
-            '<a href="' + escapeHtml(res.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Drive ↗</a>' +
+            '<a href="' + escapeHtml(resDlHref) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" data-track-download="1" data-lesson-id="' + row.lessonId + '" data-resource-label="' + escapeHtml(res.label) + '" data-resource-url="' + escapeHtml(res.url) + '">' + escapeHtml(primaryLabel) + '</a>' +
           '</div>'
         );
       } else {
@@ -2089,7 +2133,7 @@
 
   function renderSyllabusSection() {
     var syllabus = DATA.fullSyllabus;
-    var embedInfo = LOGIC.toEmbedInfo(syllabus.url);
+    var downloadHref = getDirectDownloadHref(syllabus.url) || syllabus.url;
 
     return (
       '<div class="section-header-bar">' +
@@ -2097,18 +2141,22 @@
           '<h2 class="section-heading">' + escapeHtml(syllabus.title) + '</h2>' +
           '<p class="section-subheading">' + escapeHtml(syllabus.titleSi + ' · ' + syllabus.description) + '</p>' +
         '</div>' +
-        '<a href="' + escapeHtml(syllabus.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open in Google Drive ↗</a>' +
+        '<div class="list-row-actions">' +
+          '<a href="' + escapeHtml(downloadHref) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Download Syllabus PDF ↓</a>' +
+          '<a href="' + escapeHtml(syllabus.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open in Drive ↗</a>' +
+        '</div>' +
       '</div>' +
       renderAdSlot('papersTop', 'syllabus', { className: 'econ-ad-section-gap', lazy: false }) +
-      '<div class="card syllabus-embed-card">' +
-        '<div class="syllabus-embed-head">' +
+      '<div class="card">' +
+        '<div class="card-header">' +
           '<div>' +
-            '<div class="card-title">Built-In Syllabus PDF Reader</div>' +
-            '<div class="card-subtitle">Preview the full G.C.E. A/L Economics Syllabus directly inside ECON CAMPUS.</div>' +
+            '<div class="card-title">Direct PDF Download</div>' +
+            '<div class="card-subtitle">Click below to download the official G.C.E. A/L Economics Syllabus directly to your device for offline reading.</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-preview-syllabus="1">Expand Fullscreen</button>' +
         '</div>' +
-        '<iframe class="syllabus-iframe" src="' + escapeHtml(embedInfo.embedUrl) + '" title="G.C.E. A/L Economics Full Syllabus PDF" loading="lazy"></iframe>' +
+        '<div class="list-row-actions">' +
+          '<a href="' + escapeHtml(downloadHref) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Download Full Syllabus (PDF) ↓</a>' +
+        '</div>' +
       '</div>' +
       renderAdSlot('papersBottom', 'syllabus', { className: 'econ-ad-section-gap', lazy: true })
     );
@@ -2641,7 +2689,7 @@
           '<div class="quiz-diag-actions">' +
             '<button type="button" class="btn btn-secondary btn-sm" data-start-lesson-drill="' + row.lessonId + '">Drill Unit</button>' +
             (shortNote
-              ? '<button type="button" class="btn btn-ghost btn-sm" data-preview-url="' + escapeHtml(shortNote) + '" data-preview-title="' + escapeHtml((lesson ? lesson.code : 'Lesson') + ' Revision Note') + '" data-preview-kicker="Revision Note" data-lesson-id="' + row.lessonId + '">Revise PDF</button>'
+              ? '<a href="' + escapeHtml(getDirectDownloadHref(shortNote) || shortNote) + '" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" data-track-download="1" data-lesson-id="' + row.lessonId + '" data-resource-label="Revision Note" data-resource-url="' + escapeHtml(shortNote) + '">Download PDF ↓</a>'
               : '') +
           '</div>' +
         '</div>'
@@ -2880,8 +2928,7 @@
               '</div>' +
             '</div>' +
             '<div class="list-row-actions">' +
-              '<button type="button" class="btn btn-secondary btn-sm" data-preview-url="' + escapeHtml(item.url) + '" data-preview-title="' + escapeHtml(item.title) + '" data-preview-kicker="' + escapeHtml(archive.title) + '">Preview</button>' +
-              '<a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open ↗</a>' +
+              '<a href="' + escapeHtml(getDirectDownloadHref(item.url) || item.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">' + (isDriveFolderUrl(item.url) ? 'Open Folder ↗' : 'Download PDF ↓') + '</a>' +
             '</div>' +
           '</div>'
         );
@@ -5316,6 +5363,375 @@
     });
   }
 
+  function showGraphLabFeedback(msg) {
+    graphLabExportMsg = msg || '';
+    var el = document.getElementById('gl-export-status');
+    if (el) {
+      el.textContent = graphLabExportMsg;
+      el.hidden = !graphLabExportMsg;
+    }
+    clearTimeout(graphLabExportTimer);
+    if (graphLabExportMsg) {
+      graphLabExportTimer = setTimeout(function () {
+        graphLabExportMsg = '';
+        var target = document.getElementById('gl-export-status');
+        if (target) {
+          target.textContent = '';
+          target.hidden = true;
+        }
+      }, 3400);
+    }
+  }
+
+  function buildGraphLabSummaryText(eq) {
+    var lines = [
+      'ECON CAMPUS — Graph Lab Snapshot',
+      'Curves: Demand P = ' + eq.a + ' - ' + eq.b + 'Q | Supply P = ' + eq.c + ' + ' + eq.d + 'Q' + (eq.tax > 0 ? ' + ' + eq.tax : ''),
+      'Baseline Equilibrium: P* = ' + eq.p0 + ', Q* = ' + eq.q0
+    ];
+    if (eq.tax > 0) {
+      lines.push('After Specific Tax (t = ' + eq.tax + '): Pb = ' + eq.pb + ', Ps = ' + eq.ps + ', Q1 = ' + eq.qTax);
+      lines.push('Burden Share: Consumer ' + eq.consumerBurdenPct + '% (' + eq.consumerBurden + ') | Producer ' + eq.producerBurdenPct + '% (' + eq.producerBurden + ')');
+      lines.push('Tax Revenue = ' + eq.taxRevenue + ' | DWL = ' + eq.dwl);
+    }
+    lines.push('Surpluses: CS = ' + eq.consumerSurplus + ' | PS = ' + eq.producerSurplus);
+    lines.push('Elasticity at E0: |PED| = ' + eq.pedAtEq + ' | PES = ' + eq.pesAtEq);
+    return lines.join('\n');
+  }
+
+  function copyGraphLabSummary() {
+    if (!LOGIC || typeof LOGIC.computeMarketEquilibrium !== 'function') return;
+    var text = buildGraphLabSummaryText(LOGIC.computeMarketEquilibrium(graphLabState));
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(function () {
+        showGraphLabFeedback('Summary copied to clipboard.');
+      }).catch(function () {
+        fallbackCopyText(text);
+      });
+    } else {
+      fallbackCopyText(text);
+    }
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showGraphLabFeedback('Summary copied to clipboard.');
+    } catch (_err) {
+      showGraphLabFeedback('Could not copy summary in this browser.');
+    }
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function exportGraphLabPng() {
+    var svgEl = document.getElementById('graph-lab-svg');
+    if (!svgEl || !LOGIC || typeof LOGIC.computeMarketEquilibrium !== 'function') {
+      showGraphLabFeedback('Graph is not ready to export.');
+      return;
+    }
+    var eq = LOGIC.computeMarketEquilibrium(graphLabState);
+    var cloned = svgEl.cloneNode(true);
+    cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    cloned.setAttribute('width', '640');
+    cloned.setAttribute('height', '400');
+
+    var svgStyle = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    svgStyle.textContent = [
+      'text { font-family: Inter, system-ui, -apple-system, sans-serif; }',
+      '.gl-grid { stroke: rgba(148,163,184,0.16); stroke-width: 1; }',
+      '.gl-axis { stroke: rgba(226,232,240,0.72); stroke-width: 1.8; }',
+      '.gl-tick { fill: #94A3B8; font-size: 11px; font-family: monospace; }',
+      '.gl-axis-title { fill: #CBD5E1; font-size: 12px; font-weight: 600; }',
+      '.gl-curve-demand { stroke: #60A5FA; stroke-width: 3; stroke-linecap: round; }',
+      '.gl-curve-supply { stroke: #34D399; stroke-width: 3; stroke-linecap: round; }',
+      '.gl-curve-supply-tax { stroke: #FBBF24; stroke-width: 2.6; stroke-dasharray: 7 5; stroke-linecap: round; }',
+      '.gl-area-cs { fill: rgba(96,165,250,0.18); }',
+      '.gl-area-ps { fill: rgba(52,211,153,0.16); }',
+      '.gl-area-cb { fill: rgba(251,191,36,0.26); }',
+      '.gl-area-pb { fill: rgba(245,158,11,0.18); }',
+      '.gl-area-dwl { fill: rgba(244,63,94,0.36); }',
+      '.gl-guide { stroke: rgba(148,163,184,0.55); stroke-width: 1.2; stroke-dasharray: 4 4; }',
+      '.gl-guide-pb { stroke: rgba(96,165,250,0.72); stroke-width: 1.3; stroke-dasharray: 4 4; }',
+      '.gl-guide-ps { stroke: rgba(52,211,153,0.72); stroke-width: 1.3; stroke-dasharray: 4 4; }',
+      '.gl-dot-eq { fill: #F8FAFC; stroke: #0B1020; stroke-width: 2; }',
+      '.gl-dot-pb { fill: #60A5FA; stroke: #0B1020; stroke-width: 2; }',
+      '.gl-dot-ps { fill: #34D399; stroke: #0B1020; stroke-width: 2; }',
+      '.gl-label-d { fill: #60A5FA; font-size: 14px; font-weight: 700; }',
+      '.gl-label-s { fill: #34D399; font-size: 14px; font-weight: 700; }',
+      '.gl-label-st { fill: #FBBF24; font-size: 13px; font-weight: 700; }',
+      '.gl-label-eq { fill: #F8FAFC; font-size: 12px; font-weight: 700; }',
+      '.gl-label-pb { fill: #93C5FD; font-size: 11px; font-weight: 700; }',
+      '.gl-axis-tag-pb { fill: #60A5FA; font-size: 11px; font-weight: 700; }',
+      '.gl-axis-tag-ps { fill: #34D399; font-size: 11px; font-weight: 700; }'
+    ].join('\n');
+    cloned.insertBefore(svgStyle, cloned.firstChild);
+
+    var serialized = new XMLSerializer().serializeToString(cloned);
+    var blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var img = new Image();
+
+    img.onload = function () {
+      try {
+        var canvas = document.createElement('canvas');
+        var cw = 1280;
+        var ch = 980;
+        canvas.width = cw;
+        canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas unavailable');
+
+        // Background
+        ctx.fillStyle = '#0B1020';
+        ctx.fillRect(0, 0, cw, ch);
+
+        // Header
+        ctx.fillStyle = '#60A5FA';
+        ctx.font = '700 18px Inter, system-ui, sans-serif';
+        ctx.fillText('ECON CAMPUS · G.C.E. A/L Economics', 56, 56);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '700 32px Inter, system-ui, sans-serif';
+        ctx.fillText('Supply, Demand & Tax Visualizer', 56, 98);
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 17px monospace';
+        var eqLine = 'Demand: P = ' + eq.a + ' - ' + eq.b + 'Q    |    Supply: P = ' + eq.c + ' + ' + eq.d + 'Q' + (eq.tax > 0 ? ' + ' + eq.tax : '');
+        ctx.fillText(eqLine, 56, 130);
+
+        // Graph container
+        drawRoundedRect(ctx, 56, 152, 1168, 608, 18);
+        ctx.fillStyle = '#111827';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Draw SVG scaled cleanly keeping 640:400 ratio
+        ctx.drawImage(img, 200, 166, 880, 550);
+
+        // Legend strip inside bottom of graph container
+        var legendItems = [
+          ['Demand (D)', '#60A5FA'],
+          ['Supply (S)', '#34D399'],
+          ['Supply + Tax', '#FBBF24'],
+          ['Consumer Tax', 'rgba(251,191,36,0.75)'],
+          ['DWL', '#FB7185']
+        ];
+        var lx = 260;
+        legendItems.forEach(function (pair) {
+          ctx.fillStyle = pair[1];
+          ctx.fillRect(lx, 730, 16, 10);
+          ctx.fillStyle = '#CBD5E1';
+          ctx.font = '600 14px Inter, system-ui, sans-serif';
+          ctx.fillText(pair[0], lx + 24, 740);
+          lx += 156;
+        });
+
+        // Footer Metrics Grid (2 rows x 5 cols)
+        var metrics = [
+          { lbl: 'Baseline P*', val: String(eq.p0), color: '#F8FAFC' },
+          { lbl: 'Baseline Q*', val: String(eq.q0), color: '#F8FAFC' },
+          { lbl: 'Buyer Price (Pb)', val: String(eq.pb), color: '#60A5FA' },
+          { lbl: 'Seller Price (Ps)', val: String(eq.ps), color: '#34D399' },
+          { lbl: 'Consumer / Producer', val: eq.consumerBurdenPct + '% / ' + eq.producerBurdenPct + '%', color: '#CBD5E1' },
+          { lbl: 'Consumer Surplus', val: String(eq.consumerSurplus), color: '#60A5FA' },
+          { lbl: 'Producer Surplus', val: String(eq.producerSurplus), color: '#34D399' },
+          { lbl: 'Tax Revenue', val: String(eq.taxRevenue), color: '#FBBF24' },
+          { lbl: 'Deadweight Loss', val: String(eq.dwl), color: '#FB7185' },
+          { lbl: '|PED| / PES at E0', val: eq.pedAtEq + ' / ' + eq.pesAtEq, color: '#CBD5E1' }
+        ];
+        var cardW = 220;
+        var cardH = 74;
+        var gapX = 17;
+        var gapY = 14;
+        metrics.forEach(function (m, idx) {
+          var row = Math.floor(idx / 5);
+          var col = idx % 5;
+          var x = 56 + col * (cardW + gapX);
+          var y = 784 + row * (cardH + gapY);
+          drawRoundedRect(ctx, x, y, cardW, cardH, 12);
+          ctx.fillStyle = '#182235';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = '600 13px Inter, system-ui, sans-serif';
+          ctx.fillText(m.lbl, x + 16, y + 28);
+          ctx.fillStyle = m.color;
+          ctx.font = '700 22px monospace';
+          ctx.fillText(m.val, x + 16, y + 58);
+        });
+
+        var pngUrl = canvas.toDataURL('image/png');
+        var a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = 'econcampus-graph-lab.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showGraphLabFeedback('PNG snapshot downloaded.');
+      } catch (_err) {
+        showGraphLabFeedback('Could not export PNG snapshot.');
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      showGraphLabFeedback('Could not render graph image.');
+    };
+    img.src = url;
+  }
+
+  function renderEssayGuideSection() {
+    var outlines = (ESSAY_GUIDE && Array.isArray(ESSAY_GUIDE.modelOutlines)) ? ESSAY_GUIDE.modelOutlines : [];
+    var filtered = LOGIC && typeof LOGIC.filterEssayOutlines === 'function'
+      ? LOGIC.filterEssayOutlines(outlines, essayGuideState.lessonId, essayGuideState.query)
+      : outlines;
+
+    var blueprintHtml = (ESSAY_GUIDE.blueprintSteps || []).map(function (b) {
+      return (
+        '<article class="eg-blueprint-card">' +
+          '<div class="eg-blueprint-top">' +
+            '<span class="eg-step-num tabular">' + escapeHtml(b.step) + '</span>' +
+            '<span class="eg-step-meta">' + escapeHtml(b.time) + ' · ' + escapeHtml(b.weight) + '</span>' +
+          '</div>' +
+          '<h4 class="eg-blueprint-title">' + escapeHtml(b.title) + '</h4>' +
+          '<p class="eg-blueprint-si">' + escapeHtml(b.titleSi) + '</p>' +
+          '<p class="eg-blueprint-detail">' + escapeHtml(b.detail) + '</p>' +
+        '</article>'
+      );
+    }).join('');
+
+    var commandHtml = (ESSAY_GUIDE.commandWords || []).map(function (cw) {
+      return (
+        '<article class="eg-command-card">' +
+          '<div class="eg-command-top">' +
+            '<span class="eg-command-en">' + escapeHtml(cw.termEn) + '</span>' +
+            '<span class="eg-marks-tag">' + escapeHtml(cw.marksRange) + '</span>' +
+          '</div>' +
+          '<h4 class="eg-command-si">' + escapeHtml(cw.termSi) + '</h4>' +
+          '<p class="eg-command-desc">' + escapeHtml(cw.guidanceSi) + '</p>' +
+          '<p class="eg-command-tip">' + escapeHtml(cw.tipEn) + '</p>' +
+        '</article>'
+      );
+    }).join('');
+
+    var checkedList = essayGuideState.checkedIds || [];
+    var checklistTotal = (ESSAY_GUIDE.checklistItems || []).length;
+    var checklistHtml = (ESSAY_GUIDE.checklistItems || []).map(function (item) {
+      var isChecked = checkedList.indexOf(item.id) !== -1;
+      return (
+        '<label class="eg-check-item' + (isChecked ? ' is-checked' : '') + '">' +
+          '<input type="checkbox" data-eg-check="' + escapeHtml(item.id) + '"' + (isChecked ? ' checked' : '') + ' />' +
+          '<span>' + escapeHtml(item.text) + '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    var unitOptions = '<option value="all"' + (String(essayGuideState.lessonId) === 'all' ? ' selected' : '') + '>All Units (01–12)</option>' +
+      (DATA.lessons || []).map(function (l) {
+        var sel = String(essayGuideState.lessonId) === String(l.id) ? ' selected' : '';
+        var label = l.titleEn || l.titleSi || ('Unit ' + l.id);
+        return '<option value="' + l.id + '"' + sel + '>' + escapeHtml(l.code + ' · ' + label) + '</option>';
+      }).join('');
+
+    var outlinesHtml = filtered.length
+      ? filtered.map(function (o, idx) {
+          var pts = (o.points || []).map(function (pt) {
+            return '<li>' + escapeHtml(pt) + '</li>';
+          }).join('');
+          return (
+            '<details class="card eg-outline-card"' + (idx === 0 ? ' open' : '') + '>' +
+              '<summary class="eg-outline-summary">' +
+                '<div class="eg-outline-meta-row">' +
+                  '<span class="eg-code-badge">' + escapeHtml(o.code) + '</span>' +
+                  '<span class="eg-type-badge">' + escapeHtml(o.type) + '</span>' +
+                  '<span class="eg-marks-tag tabular">' + o.marks + ' Marks</span>' +
+                '</div>' +
+                '<h4 class="eg-outline-title">' + escapeHtml(o.titleEn) + '</h4>' +
+                '<p class="eg-outline-prompt">' + escapeHtml(o.promptSi) + '</p>' +
+              '</summary>' +
+              '<div class="eg-outline-body">' +
+                '<p class="eg-outline-cue"><strong>Diagram / Formula Cue:</strong> ' + escapeHtml(o.cue) + '</p>' +
+                '<ol class="eg-points-list">' + pts + '</ol>' +
+              '</div>' +
+            '</details>'
+          );
+        }).join('')
+      : '<div class="card eg-empty-state"><p>No model question outlines match your current unit filter or search term.</p></div>';
+
+    return (
+      '<section class="essay-guide-section" aria-label="Part II Essay and Structured Question Guide">' +
+        '<div class="section-header-bar">' +
+          '<div>' +
+            '<h2 class="section-heading">Part II Essay &amp; Structured Question Guide</h2>' +
+            '<p class="section-subheading">High-yield Sinhala &amp; English exam structure, command words, self-review checklist, and model outlines across Units 01–12.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="graph-lab">Open Graph Lab</button>' +
+        '</div>' +
+
+        '<div class="card eg-block-card">' +
+          '<div class="eg-block-head">' +
+            '<h3 class="card-title">20-Mark Essay Blueprint &amp; Time Allocation</h3>' +
+            '<span class="eg-marks-tag tabular">Recommended: 32 min / essay</span>' +
+          '</div>' +
+          '<div class="eg-blueprint-grid">' + blueprintHtml + '</div>' +
+        '</div>' +
+
+        '<div class="card eg-block-card">' +
+          '<div class="eg-block-head">' +
+            '<h3 class="card-title">Interactive Self-Review Checklist</h3>' +
+            '<span id="eg-check-progress" class="eg-marks-tag tabular">' + checkedList.length + ' / ' + checklistTotal + ' checked</span>' +
+          '</div>' +
+          '<p class="card-subtitle">Run through these 6 checks before handing in any Part II essay or structured answer.</p>' +
+          '<div class="eg-checklist-grid">' + checklistHtml + '</div>' +
+        '</div>' +
+
+        '<div class="card eg-block-card">' +
+          '<div class="eg-block-head">' +
+            '<h3 class="card-title">Command Words Decoder</h3>' +
+            '<span class="eg-marks-tag">Sinhala · English</span>' +
+          '</div>' +
+          '<div class="eg-command-grid">' + commandHtml + '</div>' +
+        '</div>' +
+
+        '<div class="eg-outlines-wrap">' +
+          '<div class="section-header-bar eg-outlines-header">' +
+            '<div>' +
+              '<h3 class="section-heading">Model Question Outlines</h3>' +
+              '<p class="section-subheading">Showing ' + filtered.length + ' of ' + outlines.length + ' examiner-aligned outlines</p>' +
+            '</div>' +
+            '<div class="eg-filter-bar">' +
+              '<select id="eg-unit-select" class="form-input eg-unit-select" aria-label="Filter essay outlines by unit" data-eg-unit="1">' + unitOptions + '</select>' +
+              '<input id="eg-search-input" type="search" class="form-input eg-search-input" placeholder="Search topic, formula, or Sinhala term..." value="' + escapeHtml(essayGuideState.query) + '" aria-label="Search essay outlines" data-eg-search="1" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="eg-outlines-list">' + outlinesHtml + '</div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
   function renderGraphLabSection() {
     var eq = LOGIC.computeMarketEquilibrium(graphLabState);
     var presetBtns = Object.keys(GRAPH_LAB_PRESETS).map(function (key) {
@@ -5331,8 +5747,13 @@
             '<h2 class="section-heading">Supply, Demand &amp; Tax Visualizer</h2>' +
             '<p class="section-subheading">Unit 02 &amp; 03 · Move sliders to explore equilibrium shifts, specific tax incidence, surpluses, and DWL.</p>' +
           '</div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Units 02–03</button>' +
+          '<div class="gl-header-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-gl-export="png">Download PNG</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-gl-copy-summary="1">Copy Summary</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-nav-section="lessons">Open Units 02–03</button>' +
+          '</div>' +
         '</div>' +
+        '<p id="gl-export-status" class="gl-export-status" role="status" aria-live="polite"' + (graphLabExportMsg ? '' : ' hidden') + '>' + escapeHtml(graphLabExportMsg) + '</p>' +
 
         '<div class="filter-tabs gl-presets-bar" role="group" aria-label="Graph Lab presets">' + presetBtns + '</div>' +
 
@@ -5438,6 +5859,9 @@
         break;
       case 'graph-lab':
         mainEl.innerHTML = renderGraphLabSection();
+        break;
+      case 'essay-guide':
+        mainEl.innerHTML = renderEssayGuideSection();
         break;
       case 'reading-books':
         mainEl.innerHTML = renderMaterialCollection('readingBook', 'Reading Books (Lessons 01 – 12)', 'Core Sinhala-medium G.C.E. A/L Economics reading textbooks.');
@@ -5610,6 +6034,16 @@
         if (scrollDest) {
           scrollDest.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
+        return;
+      }
+
+      var dlTrackLink = event.target.closest('[data-track-download]');
+      if (dlTrackLink) {
+        var dlLessonAttr = dlTrackLink.getAttribute('data-lesson-id');
+        var dlLessonId = dlLessonAttr ? Number(dlLessonAttr) : null;
+        var dlLabel = dlTrackLink.getAttribute('data-resource-label') || 'Lesson PDF';
+        var dlOrigUrl = dlTrackLink.getAttribute('data-resource-url') || dlTrackLink.getAttribute('href') || '';
+        recordResourceActivity(dlLessonId, dlLabel, dlOrigUrl);
         return;
       }
 
@@ -5794,6 +6228,16 @@
           graphLabState.activePreset = presetKey === 'reset' ? 'equilibrium' : presetKey;
           render();
         }
+        return;
+      }
+
+      if (event.target.closest('[data-gl-export="png"]')) {
+        exportGraphLabPng();
+        return;
+      }
+
+      if (event.target.closest('[data-gl-copy-summary]')) {
+        copyGraphLabSummary();
         return;
       }
 
@@ -7306,9 +7750,31 @@
         render();
         return;
       }
+
+      var egUnitSel = event.target.closest('[data-eg-unit]');
+      if (egUnitSel) {
+        essayGuideState.lessonId = egUnitSel.value || 'all';
+        render();
+        return;
+      }
+
+      var egCheck = event.target.closest('[data-eg-check]');
+      if (egCheck) {
+        var chkId = egCheck.getAttribute('data-eg-check');
+        if (chkId) {
+          var nextChecked = (essayGuideState.checkedIds || []).filter(function (id) { return id !== chkId; });
+          if (egCheck.checked) nextChecked.push(chkId);
+          essayGuideState.checkedIds = nextChecked;
+          var labelEl = egCheck.closest('.eg-check-item');
+          if (labelEl) labelEl.classList.toggle('is-checked', !!egCheck.checked);
+          var progEl = document.getElementById('eg-check-progress');
+          if (progEl) progEl.textContent = nextChecked.length + ' / ' + ((ESSAY_GUIDE.checklistItems || []).length) + ' checked';
+        }
+        return;
+      }
     });
 
-    // Live input handlers for Graph Lab sliders, recordings search, admin student search, and planner notes
+    // Live input handlers for Graph Lab sliders, recordings search, essay guide search, admin student search, and planner notes
     var plannerNotesTimer = null;
     document.getElementById('main-content').addEventListener('input', function (event) {
       var glSlider = event.target.closest('[data-gl-param]');
@@ -7333,6 +7799,19 @@
         if (nextRecEl) {
           nextRecEl.focus();
           try { nextRecEl.setSelectionRange(recCaret, recCaret); } catch (_err) {}
+        }
+        return;
+      }
+
+      var egSearchEl = event.target.closest('[data-eg-search]');
+      if (egSearchEl) {
+        essayGuideState.query = egSearchEl.value || '';
+        var egCaret = egSearchEl.selectionStart;
+        render();
+        var nextEgEl = document.getElementById('eg-search-input');
+        if (nextEgEl) {
+          nextEgEl.focus();
+          try { nextEgEl.setSelectionRange(egCaret, egCaret); } catch (_err) {}
         }
         return;
       }

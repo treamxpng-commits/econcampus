@@ -1643,18 +1643,32 @@ test('timetable API enforces admin auth and HTTPS zoom URLs, persists overrides,
     assert.equal(pubAfter.body.overrides.batches[0].zoomUrl, 'https://zoom.us/j/1234567890');
     assert.equal(pubAfter.body.overrides.batches[0].sections[0].items.length, 2);
 
-    // Mastered flashcards sync & sanitization
+    // Mastered flashcards, study streak days, missed MCQs & video bookmarks sync & sanitization
     const saveProg = await invokeApi(reloaded, {
       method: 'PUT',
       url: '/api/student/progress',
       headers: { authorization: `Bearer ${stuToken}` },
       body: {
         completedIds: [1],
-        masteredFlashcards: ['fc-1-1', 'fc-2-2', 'fc-1-1', 'bad card!']
+        masteredFlashcards: ['fc-1-1', 'fc-2-2', 'fc-1-1', 'bad card!'],
+        studyDays: ['2026-12-30', '2026-12-31', 'invalid'],
+        missedQuestionIds: [5, 12, 5, 9999],
+        recordingBookmarks: {
+          'rec-1': [
+            { id: 'bm2', seconds: 320, label: 'Tax graph' },
+            { id: 'bm1', seconds: 60, label: 'Intro' },
+            { id: 'bm-bad', seconds: -5, label: 'Ignored' }
+          ],
+          'bad key!': [{ id: 'x', seconds: 10, label: 'Ignored' }]
+        }
       }
     });
     assert.equal(saveProg.status, 200);
     assert.deepEqual(saveProg.body.progress.masteredFlashcards, ['fc-1-1', 'fc-2-2']);
+    assert.deepEqual(saveProg.body.progress.studyDays, ['2026-12-31', '2026-12-30']);
+    assert.deepEqual(saveProg.body.progress.missedQuestionIds, [5, 12]);
+    assert.deepEqual(saveProg.body.progress.recordingBookmarks['rec-1'].map((b) => b.id), ['bm1', 'bm2']);
+    assert.equal(saveProg.body.progress.recordingBookmarks['bad key!'], undefined);
 
     const getProg = await invokeApi(reloaded, {
       method: 'GET',
@@ -1663,6 +1677,9 @@ test('timetable API enforces admin auth and HTTPS zoom URLs, persists overrides,
     });
     assert.equal(getProg.status, 200);
     assert.deepEqual(getProg.body.progress.masteredFlashcards, ['fc-1-1', 'fc-2-2']);
+    assert.deepEqual(getProg.body.progress.studyDays, ['2026-12-31', '2026-12-30']);
+    assert.deepEqual(getProg.body.progress.missedQuestionIds, [5, 12]);
+    assert.equal(getProg.body.progress.recordingBookmarks['rec-1'].length, 2);
   } finally {
     if (prevAdminPass !== undefined) process.env.ECON_ADMIN_PASSCODE = prevAdminPass; else delete process.env.ECON_ADMIN_PASSCODE;
     fs.rmSync(tmpDir, { recursive: true, force: true });
